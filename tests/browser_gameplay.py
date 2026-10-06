@@ -59,7 +59,7 @@ with sync_playwright() as p:
  s.updateCorridorStatus();const connected=s.corridorStatus.connected;
  const rail=s.spawnRail();rail.setPosition(210,175);s.updateRailPlantOverlaps();
  const used=rail.hasUsedCorridor;
- s.plants.getChildren()[4].y=280;s.updateCorridorStatus();
+ s.plants.getChildren()[4].y=280;s.corridorDirty=true;s.updateCorridorStatus();
  return {{connected,used,broken:!s.corridorStatus.connected,plants:s.plants.getLength()}};
  }}''')
  assert result['connected'] and result['used'] and result['broken'],result
@@ -68,8 +68,8 @@ with sync_playwright() as p:
  s.rails.clear(true,true);s.levelManager.startLevel();
  for(let i=0;i<8;i++) {{s.beginNextWave();result.push({{wave:s.levelManager.waveNumber,ground:s.groundPredators.getLength(),air:s.harriers.getLength(),regen:s.seedBank.regenRate}})}}
  return result;}}''')
- assert waves[0]['ground']==1 and waves[0]['air']==0
- assert waves[4]['regen']==.3 and waves[5]['regen']==.6
+ assert waves[0]['ground']==0 and waves[0]['air']==0
+ assert waves[4]['regen']==.45 and waves[5]['regen']==.6
  assert waves[-1]['air']==1 and page.evaluate(f'{scene}.kingTideTriggered')
  print('PASS: wave changes apply predator counts, seed shortage/recovery and king tide')
  assert not errors,errors

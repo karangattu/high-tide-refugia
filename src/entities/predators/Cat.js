@@ -252,7 +252,7 @@ class GroundPredator extends Phaser.Physics.Arcade.Sprite {
     }
 
     searchForPrey(rails) {
-        if (!rails || !rails.children) return;
+        if (this.patrolOnly || !rails || !rails.children) return;
 
         const waterX = this.getWaterXAtCat();
         const safeWaterX = waterX + 45;

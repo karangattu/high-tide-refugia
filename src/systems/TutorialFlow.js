@@ -11,7 +11,8 @@ export function createTutorialPlantTargets(left, right, y, count = 5) {
 }
 
 export class TutorialFlow {
-    constructor(targets) {
+    constructor(targets, { guided = false } = {}) {
+        this.guided = guided;
         this.targets = targets;
         this.claimedIds = new Set();
         this.placements = 0;
@@ -29,6 +30,7 @@ export class TutorialFlow {
         let nearestDistance = radius;
         for (const target of this.targets) {
             if (this.claimedIds.has(target.id)) continue;
+            if (this.guided && target !== this.targets[this.placements]) continue;
             const distance = Math.hypot(target.x - x, target.y - y);
             if (distance <= nearestDistance) {
                 nearest = target;

@@ -37,11 +37,7 @@ test('package.json and main.js configure Mona Sans font package', () => {
     assert.match(mainJs, /import\s+['"]@fontsource\/mona-sans\/index\.css['"]/, 'main.js must import Mona Sans css');
 });
 
-test('GameScene tutorial uses concise, readable refuge guidance', () => {
-    const content = fs.readFileSync('src/scenes/GameScene.js', 'utf-8');
-    assert.match(content, /'PLANT 5 REFUGE PATCHES · 0\/5'/, 'tutorial must give a concrete planting goal');
-    assert.match(content, /'SAFE IN THE REFUGE!'/, 'tutorial must explain when the rail reaches cover');
-});
+// Tutorial copy and interactions are exercised in browser_tutorial.py.
 
 test('UIScene footer brand layout prevents overlap with center tips', () => {
     const content = fs.readFileSync('src/scenes/UIScene.js', 'utf-8');
