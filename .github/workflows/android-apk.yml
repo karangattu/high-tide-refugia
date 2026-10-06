@@ -3,6 +3,7 @@ name: Android APK
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -52,7 +53,7 @@ jobs:
   release:
     name: Publish APK to GitHub Releases
     needs: apk
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -66,11 +67,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: android-${{ github.run_number }}-${{ github.run_attempt }}
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('android-{0}-{1}', github.run_number, github.run_attempt) }}
+          RELEASE_TITLE: ${{ github.ref_type == 'tag' && format('Rail Refuge {0}', github.ref_name) || format('Android build {0}.{1}', github.run_number, github.run_attempt) }}
         run: |
           mv apk/app-debug.apk apk/rail-refuge.apk
           cat > release-notes.md <<EOF
-          Automatically built from commit ${GITHUB_SHA} on main.
+          Automatically built from commit ${GITHUB_SHA} (${GITHUB_REF_NAME}).
 
           Download rail-refuge.apk below, open it on your Android device, and allow "Install unknown apps" when prompted.
 
@@ -78,6 +80,6 @@ jobs:
           EOF
           gh release create "$RELEASE_TAG" apk/rail-refuge.apk \
             --target "$GITHUB_SHA" \
-            --title "Android build ${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" \
+            --title "$RELEASE_TITLE" \
             --notes-file release-notes.md \
             --latest
