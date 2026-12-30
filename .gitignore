@@ -1,6 +1,7 @@
 /node_modules
 /dist
 .vscode/
+.DS_Store
 # Capacitor / Android: local SDK path and build outputs (source in android/ is committed)
 android/local.properties
 android/.gradle/
