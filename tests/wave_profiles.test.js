@@ -2,27 +2,31 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LevelManager, WAVE_PROFILES } from '../src/systems/LevelManager.js';
 
-test('eight waves introduce distinct challenges with seed recovery after the shortage', () => {
+test('three quick waves add new hunters and more rails', () => {
     const manager = new LevelManager({});
     manager.startLevel();
-    for (let wave = 1; wave <= 8; wave++) {
+    WAVE_PROFILES.forEach((profile, i) => {
+        assert.equal(manager.isLevelComplete(), false);
         const result = manager.startNextWave();
-        assert.equal(result.waveNumber, wave);
-        assert.equal(result.railsToSpawn, 5 + Math.floor((wave - 1) / 2));
-        assert.equal(manager.getWaveProfile(), WAVE_PROFILES[wave - 1]);
-        assert.ok(manager.getWaveProfile().hint.length > 0);
-    }
+        assert.equal(result.waveNumber, i + 1);
+        assert.equal(result.railsToSpawn, profile.rails);
+        assert.equal(manager.getWaveProfile(), profile);
+        assert.ok(profile.hint.length > 0);
+        if (i) assert.ok(profile.rails > WAVE_PROFILES[i - 1].rails);
+    });
     assert.equal(manager.isLevelComplete(), true);
-    assert.equal(new Set(WAVE_PROFILES.map(w => w.name)).size, 8);
-    assert.equal(WAVE_PROFILES[0].harriers, 0);
-    assert.equal(WAVE_PROFILES[0].cats, 0);
-    assert.equal(WAVE_PROFILES[1].cats, 1);
-    assert.equal(WAVE_PROFILES[1].catVisionRange, 110);
-    assert.equal(WAVE_PROFILES[1].lane, 'alternating');
-    assert.equal(WAVE_PROFILES[3].paired, true);
-    assert.ok(WAVE_PROFILES[4].regen < WAVE_PROFILES[3].regen);
-    assert.equal(WAVE_PROFILES[5].regen, WAVE_PROFILES[0].regen);
-    assert.equal(WAVE_PROFILES[5].harriers, 1);
+    assert.deepEqual(WAVE_PROFILES.map(w => [w.cats, w.foxes, w.harriers]), [[1, 0, 0], [1, 1, 0], [1, 1, 1]]);
     manager.startLevel();
     assert.equal(manager.getWaveProfile(), WAVE_PROFILES[0]);
+});
+
+test('rails come out where the wave says they will', () => {
+    const manager = new LevelManager({});
+    manager.startLevel();
+    manager.waveNumber = WAVE_PROFILES.findIndex(w => w.lane === 'alternating') + 1;
+    for (let i = 0; i < 20; i++) {
+        manager.railsSpawned = i;
+        const height = manager.getSpawnHeight();
+        assert.ok(i % 2 ? height >= 0.65 && height <= 0.92 : height >= 0.08 && height <= 0.35);
+    }
 });

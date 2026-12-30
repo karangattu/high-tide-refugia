@@ -1,3 +1,4 @@
+import { setLight } from '../../effects/VisionZones.js';
 import * as Phaser from 'phaser';
 import { getEntityScaleFactor } from '../../utils/mobile.js';
 
@@ -22,12 +23,12 @@ export class Harrier extends Phaser.GameObjects.Container {
         this.cruiseAltitude = CRUISE_ALTITUDE * entityScale;
         this.searchRadius = SEARCH_RADIUS * entityScale;
 
-        // Ground hunt-shadow: dark ellipse + faint search-radius ring.
+        // Ground hunt-shadow: dark ellipse + a spotlight as wide as its search.
         // This sits on the marsh and tells the player where the harrier
         // is looking; the bird itself flies high above it.
-        this.huntRing = scene.add.circle(0, 0, this.searchRadius, 0xff6b6b, 0.05);
-        this.huntRing.setStrokeStyle(1.5, 0xff6b6b, 0.28);
-        this.add(this.huntRing);
+        this.huntLight = setLight(scene.add.image(0, 0, 'light_pool'), this.searchRadius, false)
+            .setAlpha(0.4).setBlendMode('ADD');
+        this.add(this.huntLight);
 
         this.groundShadow = scene.add.ellipse(0, 0, 90 * entityScale, 26 * entityScale, 0x000000, 0.32);
         this.add(this.groundShadow);
@@ -46,8 +47,6 @@ export class Harrier extends Phaser.GameObjects.Container {
         this.diveTimer = 0;
         this.cooldownTimer = 0;
 
-        // Tutorial harriers only demonstrate their shadow: they never strike.
-        this.harmless = false;
         // Reticle warning before the strike, so dives can be reacted to.
         this.diveDelay = 420;
         this.telegraphRing = null;
@@ -87,6 +86,11 @@ export class Harrier extends Phaser.GameObjects.Container {
                 this.bird.setTexture(this.glidingFrames[this.currentFrame]);
             }
         }
+
+        // Only shown while it can spot a rail; it can't while climbing away.
+        const attacking = this.state === 'telegraph' || this.state === 'dive';
+        this.huntLight.setVisible(attacking || this.state === 'glide');
+        setLight(this.huntLight, this.searchRadius, attacking);
 
         switch (this.state) {
             case 'glide':
@@ -170,7 +174,6 @@ export class Harrier extends Phaser.GameObjects.Container {
     }
 
     searchForPrey(rails, plants) {
-        if (this.harmless) return;
         if (!rails || !rails.children) return;
 
         const safeZoneX = this.scene?.safeZoneX ?? ((this.scene?.scale?.width || 1000) - 100);
@@ -264,13 +267,6 @@ export class Harrier extends Phaser.GameObjects.Container {
 
         this.bird.setTexture('harrier_dive');
         this.scene.tweens.killTweensOf(this.bird);
-        this.scene.tweens.killTweensOf(this.huntRing);
-
-        this.scene.tweens.add({
-            targets: this.huntRing,
-            alpha: 0.35,
-            duration: this.diveDuration,
-        });
 
         if (rail.panic) {
             rail.panic();
@@ -349,7 +345,6 @@ export class Harrier extends Phaser.GameObjects.Container {
         this.bird.setTexture('harrier_kill');
 
         this.scene.tweens.killTweensOf(this.bird);
-        this.scene.tweens.killTweensOf(this.huntRing);
 
         this.scene.tweens.add({
             targets: this.bird,
@@ -358,13 +353,7 @@ export class Harrier extends Phaser.GameObjects.Container {
             scaleY: this.cruiseScale * 1.1,
             duration: 1000,
             ease: 'Sine.easeOut',
-        });
-        this.scene.tweens.add({
-            targets: this.huntRing,
-            alpha: 0.05,
-            duration: 1000,
-        });
-    }
+        });    }
 
     carry(delta) {
         this.carryTimer -= delta;
@@ -399,7 +388,6 @@ export class Harrier extends Phaser.GameObjects.Container {
         this.target = null;
 
         this.scene.tweens.killTweensOf(this.bird);
-        this.scene.tweens.killTweensOf(this.huntRing);
         this.scene.tweens.add({
             targets: this.bird,
             y: -this.cruiseAltitude,
@@ -407,13 +395,7 @@ export class Harrier extends Phaser.GameObjects.Container {
             scaleY: this.cruiseScale,
             duration: 800,
             ease: 'Sine.easeOut',
-        });
-        this.scene.tweens.add({
-            targets: this.huntRing,
-            alpha: 0.05,
-            duration: 800,
-        });
-    }
+        });    }
 
     recovery(delta) {
         this.cooldownTimer -= delta;

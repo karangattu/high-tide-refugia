@@ -42,7 +42,7 @@ export class FloatingSeeds {
             width - 170
         );
 
-        const targetScale = Phaser.Math.FloatBetween(0.13, 0.17);
+        const targetScale = Phaser.Math.FloatBetween(0.11, 0.13);
         const pod = scene.add.image(x, y, 'seed')
             .setScale(0)
             .setAlpha(0)

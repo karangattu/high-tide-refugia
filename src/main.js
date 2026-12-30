@@ -8,10 +8,12 @@ import { GameOverScene } from './scenes/GameOverScene.js';
 import { IntroScene } from './scenes/IntroScene.js';
 import { shouldRequireLandscape, triggerFullscreenAndOrientation } from './utils/mobile.js';
 import { pwaInstall } from './utils/pwaInstall.js';
+import { installCrispCameras, resizeCrisp } from './utils/renderResolution.js';
 import { scheduleOrientationRefresh } from './utils/viewportResize.js';
 
-const MOBILE_LANDSCAPE_MAX_DIMENSION = 1024;
-const GAMEPLAY_SCENES = ['GameScene', 'UIScene'];
+const MOBILE_LANDSCAPE_MAX_DIMENSION = 1100; // iPad Pro 13" is 1032 px wide
+// Paused while held upright, so a round never starts or runs behind the prompt.
+const PAUSED_WHEN_UPRIGHT = ['IntroScene', 'GameScene', 'UIScene'];
 
 pwaInstall.start();
 
@@ -25,7 +27,7 @@ const config = {
     pixelArt: false,
     roundPixels: false,
     scale: {
-        mode: Phaser.Scale.RESIZE,
+        mode: Phaser.Scale.NONE, // sized by resizeGameToContainer()
         autoCenter: Phaser.Scale.CENTER_BOTH,
     },
     input: {
@@ -40,6 +42,9 @@ const config = {
         arcade: {
             gravity: { y: 0 },
             debug: false,
+            // Step once per rendered frame. The default fixed 60 Hz step makes
+            // animals freeze and jump on 90/120/144 Hz screens.
+            fixedStep: false,
         },
     },
     scene: [BootScene, MenuScene, IntroScene, GameScene, UIScene, GameOverScene],
@@ -61,7 +66,7 @@ function syncMobileOrientationLock() {
 
     document.body.classList.toggle('landscape-required', portraitLocked);
 
-    GAMEPLAY_SCENES.forEach((sceneKey) => {
+    PAUSED_WHEN_UPRIGHT.forEach((sceneKey) => {
         if (portraitLocked) {
             if (game.scene.isActive(sceneKey)) {
                 game.scene.pause(sceneKey);
@@ -85,13 +90,18 @@ syncMobileOrientationLock();
 
 function resizeGameToContainer() {
     const container = document.getElementById('game-container');
-    const bounds = container?.getBoundingClientRect();
-    if (bounds?.width > 0 && bounds?.height > 0) {
-        game.scale.resize(Math.round(bounds.width), Math.round(bounds.height));
-    }
-    game.scale.refresh();
+    // Exclude the notch padding, or the browser squashes the canvas to fit.
+    const style = window.getComputedStyle(container);
+    const width = container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const height = container.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    if (width > 0 && height > 0) resizeCrisp(game, Math.round(width), Math.round(height));
     syncMobileOrientationLock();
 }
+
+game.events.once('ready', () => {
+    installCrispCameras(game);
+    resizeGameToContainer();
+});
 
 // Handle window focus for audio
 window.addEventListener('blur', () => {

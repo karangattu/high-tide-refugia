@@ -1,12 +1,13 @@
+/** The game ends when this many rails have been lost. */
+export const MAX_RAILS_LOST = 5;
+
+// Three quick waves, so a whole game takes about a minute. `lane` is where
+// rails come out of the water: around the middle, switching between the top
+// and bottom, or anywhere.
 export const WAVE_PROFILES = [
-    { name: 'First crossing', hint: 'Build shelter along the middle lane', lane: 'middle', interval: [2000, 2400], cats: 0, foxes: 0, harriers: 0, regen: 0.6 },
-    { name: 'Scattered arrivals', hint: 'Cover the upper and lower marsh', lane: 'alternating', interval: [1900, 2300], cats: 1, catVisionRange: 110, catChaseSpeed: 220, foxes: 0, harriers: 0, regen: 0.6 },
-    { name: 'Fox patrol', hint: 'Dense cover protects against ground hunters', lane: 'middle', interval: [1900, 2300], cats: 1, foxes: 1, harriers: 0, regen: 0.6 },
-    { name: 'Flock rush', hint: 'Rails arrive in pairs — prepare connected shelter', lane: 'middle', interval: [1200, 2600], cats: 1, foxes: 1, harriers: 0, regen: 0.6, paired: true },
-    { name: 'Lean season', hint: 'Seeds regrow slowly — collect floating pods', lane: 'middle', interval: [2100, 2500], cats: 1, foxes: 1, harriers: 0, regen: 0.45 },
-    { name: 'Eyes overhead', hint: 'Seeds restored — shelter from the harrier', lane: 'middle', interval: [1800, 2200], cats: 1, foxes: 1, harriers: 1, regen: 0.6 },
-    { name: 'Marsh scramble', hint: 'Spread shelter across both arrival lanes', lane: 'alternating', interval: [1600, 2000], cats: 1, foxes: 1, harriers: 1, regen: 0.6 },
-    { name: 'King tide', hint: 'Rebuild inland — floating wrack offers brief cover', lane: 'middle', interval: [1400, 1800], cats: 1, foxes: 1, harriers: 1, regen: 0.6 },
+    { name: 'First crossing', hint: 'Plant to steer rails around the cat\'s view', lane: 'middle', rails: 5, interval: [1700, 2000], cats: 1, catVisionRange: 200, catChaseSpeed: 210, foxes: 0, harriers: 0, regen: 0.5 },
+    { name: 'Fox patrol', hint: 'Rails arrive high and low, and a fox roams', lane: 'alternating', rails: 6, interval: [1600, 1900], cats: 1, catVisionRange: 200, catChaseSpeed: 210, foxes: 1, foxVisionRange: 210, foxChaseSpeed: 220, harriers: 0, regen: 0.5 },
+    { name: 'King tide', hint: 'The water is surging! A hawk is searching too', lane: 'anywhere', rails: 7, interval: [1500, 1800], cats: 1, catVisionRange: 210, catChaseSpeed: 220, foxes: 1, foxVisionRange: 210, foxChaseSpeed: 220, harriers: 1, regen: 0.6 },
 ];
 
 export class LevelManager {
@@ -22,20 +23,14 @@ export class LevelManager {
 
     createLevels() {
         // Single-level game: one tide event ("High Tide Rising") made of
-        // escalating waves. Difficulty ramps per wave in startNextWave().
+        // quick waves, set out in WAVE_PROFILES.
         return [
             {
                 level: 1,
                 name: 'High Tide Rising',
-                waves: 8,
-                railsPerWave: 5,
-                catCount: 2,
-                foxCount: 1,
-                harrierCount: 1,
-                waterSpeed: 6,
-                railSpeedMultiplier: 0.7,
-                seedRegen: 0.6,
-                maxSeeds: 14,
+                waves: WAVE_PROFILES.length,
+                seedRegen: 0.5,
+                maxSeeds: 8,
                 marshFact: 'Ridgway\'s Rails are secretive marsh birds that depend on dense vegetation for protection from predators.',
             },
         ];
@@ -50,18 +45,15 @@ export class LevelManager {
         this.waveNumber = 0;
         this.railsSpawned = 0;
 
-        const config = this.getCurrentConfig();
-        this.railsToSpawn = config.railsPerWave;
+        this.railsToSpawn = WAVE_PROFILES[0].rails;
 
-        return config;
+        return this.getCurrentConfig();
     }
 
     startNextWave() {
-        const config = this.getCurrentConfig();
         this.waveNumber++;
         this.railsSpawned = 0;
-        // Escalate: +1 rail every 2 waves, extra predator pressure late
-        this.railsToSpawn = config.railsPerWave + Math.floor((this.waveNumber - 1) / 2);
+        this.railsToSpawn = this.getWaveProfile().rails;
 
         return {
             waveNumber: this.waveNumber,
@@ -71,7 +63,15 @@ export class LevelManager {
     }
 
     getWaveProfile() {
-        return WAVE_PROFILES[Math.max(0, this.waveNumber - 1)] || WAVE_PROFILES[7];
+        return WAVE_PROFILES[Math.max(0, this.waveNumber - 1)] || WAVE_PROFILES.at(-1);
+    }
+
+    /** Where the next rail comes out, from 0 (top of the marsh) to 1 (bottom). */
+    getSpawnHeight() {
+        const { lane } = this.getWaveProfile();
+        const between = (min, max) => min + Math.random() * (max - min);
+        if (lane === 'alternating') return this.railsSpawned % 2 ? between(0.65, 0.92) : between(0.08, 0.35);
+        return lane === 'anywhere' ? between(0.08, 0.92) : between(0.3, 0.7);
     }
 
     recordRailSpawned() {

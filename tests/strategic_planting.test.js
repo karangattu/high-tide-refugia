@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { findCoverAhead } from '../src/systems/railSteering.js';
 import { ScoreManager, getStrategicCoverBonus, computeCorridorConnectivity } from '../src/systems/ScoreManager.js';
 
 const plant = (x, y = 0, coverRadius = 40) => ({ x, y, coverRadius });
@@ -77,4 +78,13 @@ test('reset clears habitat stats and score for a new run', () => {
     assert.equal(manager.score, 0);
     assert.equal(manager.plantsPlaced, 0);
     assert.equal(manager.strategicSaves, 0);
+});
+
+test('rails run to the nearest plant ahead that can hide them', () => {
+    const cover = (x, y, hides = true) => ({ x, y, isCover: () => hides });
+    const near = cover(180, 120), far = cover(260, 100);
+    assert.equal(findCoverAhead(100, 100, [far, near], 240), near);
+    assert.equal(findCoverAhead(200, 100, [far, near], 240), far, 'never turns back');
+    assert.equal(findCoverAhead(100, 100, [cover(180, 120, false)], 240), null, 'ignores flooded plants and sprouts');
+    assert.equal(findCoverAhead(100, 100, [cover(180, 200), cover(400, 100)], 240), null, 'only sees nearby plants');
 });

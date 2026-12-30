@@ -20,13 +20,13 @@ test('Center HUD renders a labeled wave progress bar', () => {
 
     assert.match(
         uiSceneContent,
-        /createHudCounter\([\s\S]*?'AT RISK'/,
-        'center HUD must render a labeled AT RISK counter'
+        /createHudCounter\([\s\S]*?'SAVED'/,
+        'center HUD must render a labeled SAVED counter'
     );
 
     assert.match(
         uiSceneContent,
-        /createHudCounter\([\s\S]*?'LEFT'/,
+        /createHudCounter\([\s\S]*?'LIVES LEFT'/,
         'center HUD must render a labeled remaining-loss counter'
     );
 
@@ -42,7 +42,7 @@ test('LevelManager exposes wave progress used by the HUD bar', () => {
 
     manager.startLevel();
     let progress = manager.getLevelProgress();
-    assert.equal(progress.totalWaves, 8, 'single tide event has 8 waves');
+    assert.equal(progress.totalWaves, 3, 'single tide event has 3 waves');
     assert.equal(progress.wave, 0, 'wave counter starts at 0 before the first wave');
     assert.equal(progress.railsSpawned, 0);
     assert.ok(progress.railsToSpawn > 0, 'wave has rails to spawn');
@@ -54,4 +54,12 @@ test('LevelManager exposes wave progress used by the HUD bar', () => {
     progress = manager.getLevelProgress();
     assert.equal(progress.railsSpawned, 1, 'spawned rails advance within-wave progress');
     assert.equal(progress.railsToSpawn, 5);
+});
+
+test('HUD drops the previous round\'s destroyed widgets before rebuilding on replay', () => {
+    assert.match(
+        uiSceneContent,
+        /this\.tideText = null;[\s\S]*?this\.createHeaderStatus\(width/,
+        'stale text would crash refreshWaveProgress while the HUD is being created'
+    );
 });

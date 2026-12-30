@@ -1,5 +1,7 @@
 import * as Phaser from 'phaser';
 import { toggleFullscreen } from '../utils/mobile.js';
+import { bakeGraphics } from '../utils/bakedGraphics.js';
+import { MAX_RAILS_LOST } from '../systems/LevelManager.js';
 import { AUTHENTIC_MARSH_FACTS } from '../data/marshFacts.js';
 
 const TEXT_RES = window.devicePixelRatio || 2;
@@ -16,24 +18,31 @@ export class UIScene extends Phaser.Scene {
 
         const PAD = compact ? 6 : 12;
 
+        // Phaser reuses this scene object on replay. Drop last round's destroyed
+        // widgets: refreshWaveProgress runs before they are all recreated.
+        this.waveHint = null;
+        this.tideText = null;
+        this.tideLabel = null;
+        this._lowPulsing = false;
+
         this.createSeedPanel(PAD, PAD, compact);
         this.createHeaderStatus(width / 2, PAD, compact);
         this.createTidePanel(width - PAD, PAD, compact);
         this.createFooter(width, height, compact);
         this.waveHint = this.add.text(width / 2, compact ? 61 : 88, '', {
-            fontFamily: 'Mona Sans', fontSize: compact ? '11px' : '14px',
+            fontFamily: 'Mona Sans', fontSize: compact ? '13px' : '17px',
             color: '#ffffff', backgroundColor: '#10291ee8', padding: { x: 8, y: 3 },
             resolution: TEXT_RES, align: 'center', wordWrap: { width: width - 40 },
         }).setOrigin(0.5, 0);
         this.feedbackText = this.add.text(width / 2, height - (compact ? 74 : 90), '', {
-            fontFamily: 'Mona Sans', fontSize: compact ? '13px' : '16px',
+            fontFamily: 'Mona Sans', fontSize: compact ? '14px' : '18px',
             color: '#ffcf9b', backgroundColor: '#17231bef', padding: { x: 10, y: 5 },
             resolution: TEXT_RES,
         }).setOrigin(0.5).setDepth(50).setVisible(false);
-        this.placementFeedback = reason => {
+        this.placementFeedback = (reason, duration = 1600) => {
             this.feedbackText.setText(reason).setVisible(true);
             this.feedbackTimer?.remove();
-            this.feedbackTimer = this.time.delayedCall(1600, () => this.feedbackText.setVisible(false));
+            this.feedbackTimer = this.time.delayedCall(duration, () => this.feedbackText.setVisible(false));
         };
         gameScene.events.on('placementFeedback', this.placementFeedback);
         this.updateSeedBank(gameScene.seedBank.currentSeeds, gameScene.seedBank.maxSeeds);
@@ -106,7 +115,7 @@ export class UIScene extends Phaser.Scene {
             .setScale(panelW / 240, panelH / 44);
 
         // Wave label
-        this.waveText = this.add.text(cx, y + (compact ? 11 : 15), 'WAVE 1 / 8', {
+        this.waveText = this.add.text(cx, y + (compact ? 11 : 15), 'WAVE 1 / 3', {
             fontFamily: 'Mona Sans',
             fontSize: compact ? '12px' : '17px',
             fontStyle: 'bold',
@@ -120,20 +129,24 @@ export class UIScene extends Phaser.Scene {
         const barY = y + (compact ? 23 : 33);
         this._waveBar = { x: cx - barW / 2, y: barY, w: barW, h: barH };
         this.waveBarGraphics = this.add.graphics();
+        this.waveBarImage = bakeGraphics(
+            this, [this.waveBarGraphics], cx - barW / 2 - 2, barY - barH / 2 - 2, barW + 4, barH + 4
+        );
+        this._waveBarKey = null;
 
         // Labeled counters
         const heartScale = compact ? 0.5 : 0.75;
         const counterY = y + (compact ? 38 : 52);
 
         const savedGroup = this.createHudCounter(
-            cx - panelW * 0.25, counterY, 'icon_heart_green', 'AT RISK',
+            cx - panelW * 0.25, counterY, 'icon_heart_green', 'SAVED',
             '#2ecc71', '#79c9a0', '0', compact, heartScale
         );
         this.savedText = savedGroup.value;
 
         const lostGroup = this.createHudCounter(
-            cx + panelW * 0.25, counterY, 'icon_heart_broken', 'LEFT',
-            '#e74c3c', '#e0918b', '6', compact, heartScale
+            cx + panelW * 0.25, counterY, 'icon_heart_broken', 'LIVES LEFT',
+            '#e74c3c', '#e0918b', String(MAX_RAILS_LOST), compact, heartScale
         );
         this.lostText = lostGroup.value;
 
@@ -189,23 +202,21 @@ export class UIScene extends Phaser.Scene {
             const profile = gameScene.levelManager.getWaveProfile();
             this.waveText.setText(gameScene.tutorialActive ? 'PRACTICE' : `WAVE ${Math.min(Math.max(wave, 1), total)} / ${total} · ${profile.name.toUpperCase()}`);
             this.waveText.setScale(Math.min(1, (this.scale.width * 0.5 - 30) / this.waveText.width));
-            this.waveHint?.setText(gameScene.tutorialActive
-                ? 'Touch: drag to aim above your finger, release to plant'
-                : profile.hint);
-        }
-        if (this.savedText) {
-            const active = gameScene.rails.children.entries.filter(r => r.isAlive && !r.hasReachedSafety).length;
-            this.savedText.setText(String(active));
+            // The tutorial panel gives the instructions during practice.
+            this.waveHint?.setText(profile.hint).setVisible(!gameScene.tutorialActive);
         }
         if (this.tideText) {
-            const remaining = Math.max(0, gameScene.safeZoneX - 50 - gameScene.waterSystem.getWaterX());
-            const speed = gameScene.waterSystem.currentSpeed;
-            const seconds = speed > 0 ? Math.ceil(remaining / speed) : null;
-            const held = gameScene.tutorialActive || gameScene.waveStarting || !speed;
-            this.tideText.setText(held ? 'HELD' : `~${seconds}s`);
-            this.tideText.setColor(!held && seconds < 20 ? '#ff9d8c' : '#ffffff');
-            this.tideLabel.setText(held ? 'TIDE' : seconds < 20 ? 'REFUGE IN DANGER' : 'UNTIL REFUGE FLOODS');
+            const { label, percent } = gameScene.getTideStatus();
+            this.tideLabel.setText(label);
+            this.tideText.setText(`${percent}%`);
+            // setColor re-renders and re-uploads the text even when unchanged.
+            const tideColor = gameScene.kingTideTriggered ? '#ff9d8c' : '#ffffff';
+            if (this.tideText.style.color !== tideColor) this.tideText.setColor(tideColor);
         }
+
+        const waveBarKey = `${total}|${wave}|${spawnFrac}`;
+        if (waveBarKey === this._waveBarKey) return;
+        this._waveBarKey = waveBarKey;
 
         const { x, y, w, h } = this._waveBar;
         const radius = h / 2;
@@ -235,6 +246,7 @@ export class UIScene extends Phaser.Scene {
 
         g.lineStyle(1, 0xffffff, 0.12);
         g.strokeRoundedRect(x, y - h / 2, w, h, radius);
+        this.waveBarImage.rebake();
     }
 
     createTidePanel(right, y, compact) {
@@ -242,7 +254,7 @@ export class UIScene extends Phaser.Scene {
         const ph = compact ? 42 : 68;
         const cx = right - pw / 2;
         this.add.image(cx, y + ph / 2, 'hud_panel').setScale(pw / 220, ph / 52);
-        this.tideLabel = this.add.text(cx, y + (compact ? 7 : 12), 'UNTIL REFUGE FLOODS', {
+        this.tideLabel = this.add.text(cx, y + (compact ? 7 : 12), 'TIDE', {
             fontFamily: 'Mona Sans', fontSize: compact ? '9px' : '12px', color: '#9fd8e8', resolution: TEXT_RES,
         }).setOrigin(0.5, 0);
         this.tideText = this.add.text(cx, y + (compact ? 18 : 29), 'HELD', {
@@ -364,7 +376,8 @@ export class UIScene extends Phaser.Scene {
     }
 
     updateStats(stats) {
-        if (this.lostText) this.lostText.setText(`${Math.max(0, 7 - stats.railsLost)}`);
+        if (this.lostText) this.lostText.setText(`${Math.max(0, MAX_RAILS_LOST - stats.railsLost)}`);
+        if (this.savedText) this.savedText.setText(String(stats.railsSaved));
         if (this.seedLabel) this.seedLabel.setText('SEEDS');
 
         this.refreshWaveProgress();

@@ -1,5 +1,8 @@
+import { createLightTextures } from '../effects/VisionZones.js';
+import { generateSharpTexture } from '../utils/renderResolution.js';
 import * as Phaser from 'phaser';
 import { registerLucideIconTextures } from '../utils/icons.js';
+import { CAT_ART_SCALE, PLANT_ART_SCALE, RAIL_ART_SCALE } from '../utils/artScale.js';
 
 export class BootScene extends Phaser.Scene {
     constructor() {
@@ -47,16 +50,13 @@ export class BootScene extends Phaser.Scene {
         });
 
         // Load Ridgways Rail sprite sheet (4x2 grid, 4000x2233 -> 1000x1116 per frame)
-        this.load.spritesheet('rail_sheet', 'assets/sprites/rail_sprite_sheet.png', { frameWidth: 1000, frameHeight: 1116 });
+        this.load.image('rail_sheet', 'assets/sprites/rail_sprite_sheet.png');
 
         // Load Harrier sheet (raw image; sliced into flight frames in create())
         this.load.image('harrier_sheet_raw', 'assets/sprites/northern_harrier_sprite.png');
 
         // Load Cat sprite sheet (7x2 grid, 3500x1014 -> 500x507 per frame)
-        this.load.spritesheet('cat_sheet', 'assets/sprites/cat_with_padding.png', {
-            frameWidth: 500,
-            frameHeight: 507
-        });
+        this.load.image('cat_sheet_raw', 'assets/sprites/cat_with_padding.png');
 
         // The authored fox sheet includes two labelled animation sequences.
         // Load it raw so create() can crop only the artwork from each pose.
@@ -211,7 +211,7 @@ export class BootScene extends Phaser.Scene {
         [
             [8, 6], [30, 18], [52, 10], [14, 42], [44, 50], [58, 34], [22, 58],
         ].forEach(([px, py]) => waterGraphics.fillCircle(px, py, 1.5));
-        waterGraphics.generateTexture('water', 64, 64);
+        generateSharpTexture(waterGraphics, 'water', 64, 64);
         waterGraphics.destroy();
 
         // Vertical depth shade for the water body (real canvas gradient)
@@ -257,7 +257,7 @@ export class BootScene extends Phaser.Scene {
             edgeGraphics.fillCircle(3, py, 2);
             edgeGraphics.fillCircle(7, py + 8, 1.5);
         });
-        edgeGraphics.generateTexture('water_edge', 16, 64);
+        generateSharpTexture(edgeGraphics, 'water_edge', 16, 64);
         edgeGraphics.destroy();
 
         // Mud/transition zone tile (64x64)
@@ -270,7 +270,7 @@ export class BootScene extends Phaser.Scene {
         mudGraphics.fillCircle(45, 30, 7);
         mudGraphics.fillCircle(25, 50, 4);
         mudGraphics.fillCircle(55, 10, 3);
-        mudGraphics.generateTexture('mud', 64, 64);
+        generateSharpTexture(mudGraphics, 'mud', 64, 64);
         mudGraphics.destroy();
 
         // Upland/grass tile (64x64)
@@ -284,7 +284,7 @@ export class BootScene extends Phaser.Scene {
             const y = Math.random() * 64;
             grassGraphics.fillTriangle(x, y + 8, x + 3, y, x + 6, y + 8);
         }
-        grassGraphics.generateTexture('grass', 64, 64);
+        generateSharpTexture(grassGraphics, 'grass', 64, 64);
         grassGraphics.destroy();
 
         // Tiny neutral spark used for water foam, spray and glints. The
@@ -299,14 +299,14 @@ export class BootScene extends Phaser.Scene {
         particleGraphics.lineTo(8, 0);
         particleGraphics.lineTo(12, 2);
         particleGraphics.stroke();
-        particleGraphics.generateTexture('particle', 16, 16);
+        generateSharpTexture(particleGraphics, 'particle', 16, 16);
         particleGraphics.destroy();
 
         // Dirt particle (8x8)
         const dirtGraphics = this.make.graphics({ x: 0, y: 0, add: false });
         dirtGraphics.fillStyle(0x8b7355);
         dirtGraphics.fillCircle(4, 4, 3);
-        dirtGraphics.generateTexture('dirt', 8, 8);
+        generateSharpTexture(dirtGraphics, 'dirt', 8, 8);
         dirtGraphics.destroy();
 
         // Predator paw print telegraph (16x16)
@@ -316,14 +316,14 @@ export class BootScene extends Phaser.Scene {
         pawGraphics.fillCircle(4, 5, 2.4);
         pawGraphics.fillCircle(7.5, 3.5, 2.4);
         pawGraphics.fillCircle(11, 5, 2.4);
-        pawGraphics.generateTexture('paw', 16, 16);
+        generateSharpTexture(pawGraphics, 'paw', 16, 16);
         pawGraphics.destroy();
 
         // Rustle leaf fleck (8x8)
         const rustleGraphics = this.make.graphics({ x: 0, y: 0, add: false });
         rustleGraphics.fillStyle(0x86c15a);
         rustleGraphics.fillTriangle(1, 7, 4, 1, 7, 7);
-        rustleGraphics.generateTexture('rustle', 8, 8);
+        generateSharpTexture(rustleGraphics, 'rustle', 8, 8);
         rustleGraphics.destroy();
 
         // King-tide wrack mat (64x28): flattened, tangled stems
@@ -341,7 +341,7 @@ export class BootScene extends Phaser.Scene {
         }
         wrackGraphics.fillStyle(0x4f7a2e, 1);
         wrackGraphics.fillEllipse(32, 12, 46, 8);
-        wrackGraphics.generateTexture('wrack', 64, 28);
+        generateSharpTexture(wrackGraphics, 'wrack', 64, 28);
         wrackGraphics.destroy();
 
         // Button texture (200x60)
@@ -350,7 +350,7 @@ export class BootScene extends Phaser.Scene {
         buttonGraphics.fillRoundedRect(0, 0, 200, 60, 12);
         buttonGraphics.lineStyle(3, 0x2ecc71);
         buttonGraphics.strokeRoundedRect(0, 0, 200, 60, 12);
-        buttonGraphics.generateTexture('button', 200, 60);
+        generateSharpTexture(buttonGraphics, 'button', 200, 60);
         buttonGraphics.destroy();
 
         // Button hover texture
@@ -359,7 +359,7 @@ export class BootScene extends Phaser.Scene {
         buttonHoverGraphics.fillRoundedRect(0, 0, 200, 60, 12);
         buttonHoverGraphics.lineStyle(3, 0x58d68d);
         buttonHoverGraphics.strokeRoundedRect(0, 0, 200, 60, 12);
-        buttonHoverGraphics.generateTexture('button_hover', 200, 60);
+        generateSharpTexture(buttonHoverGraphics, 'button_hover', 200, 60);
         buttonHoverGraphics.destroy();
 
         // ── HUD panel texture (reused for all panels) ──
@@ -370,7 +370,7 @@ export class BootScene extends Phaser.Scene {
         hPnl.strokeRoundedRect(0, 0, 220, 52, 12);
         hPnl.lineStyle(1, 0xffffff, 0.12);
         hPnl.strokeRoundedRect(2, 2, 216, 48, 10);
-        hPnl.generateTexture('hud_panel', 220, 52);
+        generateSharpTexture(hPnl, 'hud_panel', 220, 52);
         hPnl.destroy();
 
         const hPnlW = this.make.graphics({ x: 0, y: 0, add: false });
@@ -380,7 +380,7 @@ export class BootScene extends Phaser.Scene {
         hPnlW.strokeRoundedRect(0, 0, 260, 52, 12);
         hPnlW.lineStyle(1, 0xffffff, 0.12);
         hPnlW.strokeRoundedRect(2, 2, 256, 48, 10);
-        hPnlW.generateTexture('hud_panel_wide', 260, 52);
+        generateSharpTexture(hPnlW, 'hud_panel_wide', 260, 52);
         hPnlW.destroy();
 
         const hPnlF = this.make.graphics({ x: 0, y: 0, add: false });
@@ -388,7 +388,7 @@ export class BootScene extends Phaser.Scene {
         hPnlF.fillRoundedRect(0, 0, 240, 44, 22);
         hPnlF.lineStyle(1.5, 0x3ddc84, 0.4);
         hPnlF.strokeRoundedRect(0, 0, 240, 44, 22);
-        hPnlF.generateTexture('hud_flock_panel', 240, 44);
+        generateSharpTexture(hPnlF, 'hud_flock_panel', 240, 44);
         hPnlF.destroy();
 
         const hPnlFooter = this.make.graphics({ x: 0, y: 0, add: false });
@@ -404,7 +404,7 @@ export class BootScene extends Phaser.Scene {
         hPnlFooter.moveTo(0, 3);
         hPnlFooter.lineTo(960, 3);
         hPnlFooter.strokePath();
-        hPnlFooter.generateTexture('hud_footer_bar', 960, 44);
+        generateSharpTexture(hPnlFooter, 'hud_footer_bar', 960, 44);
         hPnlFooter.destroy();
 
         const hPnlB = this.make.graphics({ x: 0, y: 0, add: false });
@@ -412,7 +412,7 @@ export class BootScene extends Phaser.Scene {
         hPnlB.fillRoundedRect(0, 0, 480, 36, 8);
         hPnlB.lineStyle(1, 0xffffff, 0.15);
         hPnlB.strokeRoundedRect(0, 0, 480, 36, 8);
-        hPnlB.generateTexture('hud_panel_bottom', 480, 36);
+        generateSharpTexture(hPnlB, 'hud_panel_bottom', 480, 36);
         hPnlB.destroy();
 
         // Legacy textures kept for menu / game-over scenes
@@ -421,7 +421,7 @@ export class BootScene extends Phaser.Scene {
         seedBankGraphics.fillRoundedRect(0, 0, 280, 80, 16);
         seedBankGraphics.lineStyle(2, 0xffffff, 0.2);
         seedBankGraphics.strokeRoundedRect(0, 0, 280, 80, 16);
-        seedBankGraphics.generateTexture('seedbank_bg', 280, 80);
+        generateSharpTexture(seedBankGraphics, 'seedbank_bg', 280, 80);
         seedBankGraphics.destroy();
 
         const scorePanelGraphics = this.make.graphics({ x: 0, y: 0, add: false });
@@ -429,44 +429,19 @@ export class BootScene extends Phaser.Scene {
         scorePanelGraphics.fillRoundedRect(0, 0, 200, 120, 16);
         scorePanelGraphics.lineStyle(2, 0xffffff, 0.2);
         scorePanelGraphics.strokeRoundedRect(0, 0, 200, 120, 16);
-        scorePanelGraphics.generateTexture('score_panel', 200, 120);
+        generateSharpTexture(scorePanelGraphics, 'score_panel', 200, 120);
         scorePanelGraphics.destroy();
 
         registerLucideIconTextures(this);
-
-        this.applyNearestFilter();
-    }
-
-    applyNearestFilter() {
-        const spriteKeys = [
-            'cat',
-            'cat_walking_1', 'cat_walking_2', 'cat_walking_3', 'cat_walking_4',
-            'cat_pouncing', 'cat_with_kill',
-            'water', 'water_edge', 'mud', 'grass',
-            'particle', 'dirt',
-            'button', 'button_hover',
-            'seedbank_bg', 'score_panel',
-            'hud_panel', 'hud_panel_wide', 'hud_panel_bottom',
-            'rail_running_1', 'rail_running_2', 'rail_running_3', 'rail_running_4',
-            'rail_sprint_1', 'rail_sprint_2', 'rail_sprint_3', 'rail_sprint_4',
-            'rail_hiding', 'rail_calling', 'rail_surprised',
-            'fox_run_1', 'fox_run_2', 'fox_run_3', 'fox_run_4',
-            'fox_run_5', 'fox_run_6', 'fox_run_7',
-            'fox_pounce_1', 'fox_pounce_2', 'fox_pounce_3', 'fox_pounce_4',
-            'fox_pounce_5', 'fox_pounce_6', 'fox_pounce_7', 'fox_pounce_8',
-            'cat_sheet',
-        ];
-        spriteKeys.forEach(key => {
-            const tex = this.textures.get(key);
-            if (tex && tex.source && tex.source[0]) {
-                tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
-            }
-        });
+        createLightTextures(this);
     }
 
     create() {
         // Split the rail sheet into named textures (Rail.js references these keys)
         this.sliceRailSheet();
+
+        // Shrink the cat sheet and register its frames (Cat.js uses these)
+        this.sliceCatSheet();
 
         // Split plant growth sheets into staged textures (Plant.js uses these)
         this.slicePlantSheets();
@@ -479,10 +454,6 @@ export class BootScene extends Phaser.Scene {
 
         // Split the salt marsh harvest mouse sheet into a fast run cycle
         this.sliceSaltieSheet();
-
-        // Re-apply NEAREST now that the sliced rail textures exist
-        // (plant stage textures intentionally keep LINEAR filtering)
-        this.applyNearestFilter();
 
         // Hand off to the menu once the background video has also loaded.
         this.assetsLoaded = true;
@@ -592,7 +563,8 @@ export class BootScene extends Phaser.Scene {
             if (!texture) return;
 
             const ctx = texture.getContext();
-            ctx.imageSmoothingEnabled = false;
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
             const dw = Math.round(sw * SOURCE_SCALE);
             const dh = Math.round(sh * SOURCE_SCALE);
             const dx = Math.round((CANVAS_W - dw) / 2);
@@ -600,6 +572,34 @@ export class BootScene extends Phaser.Scene {
             ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
             texture.refresh();
         });
+
+        this.textures.remove('fox_sheet_raw');
+    }
+
+    // ─── CAT SHEET SLICER ───────────────────────────────────────
+
+    /** The cat sheet is a clean 7x2 grid of 500x507 frames. */
+    sliceCatSheet() {
+        const RAW = 'cat_sheet_raw';
+        if (!this.textures.exists(RAW)) return;
+
+        const COLS = 7, ROWS = 2, FRAME_W = 500, FRAME_H = 507;
+        const w = Math.round(FRAME_W * CAT_ART_SCALE);
+        const h = Math.round(FRAME_H * CAT_ART_SCALE);
+        const src = this.textures.get(RAW).source[0].image;
+        const texture = this.textures.createCanvas('cat_sheet', COLS * w, ROWS * h);
+        if (!texture) return;
+
+        const ctx = texture.getContext();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        for (let i = 0; i < COLS * ROWS; i++) {
+            const col = i % COLS, row = Math.floor(i / COLS);
+            ctx.drawImage(src, col * FRAME_W, row * FRAME_H, FRAME_W, FRAME_H, col * w, row * h, w, h);
+            texture.add(i, 0, col * w, row * h, w, h);
+        }
+        texture.refresh();
+        this.textures.remove(RAW);
     }
 
     // ─── RAIL SHEET SLICER ───────────────────────────────────────
@@ -609,7 +609,7 @@ export class BootScene extends Phaser.Scene {
      *  padding. Slice it into named textures trimmed to the bird's bounding
      *  box and re-anchored bottom-center on a shared canvas so the feet stay
      *  on one ground line across the whole cycle (no frame-to-frame jitter).
-     *  Derived poses (hiding / calling / surprised) are generated from the
+     *  Derived poses (calling / surprised) are generated from the
      *  closest matching stride since no dedicated art exists for them. */
     sliceRailSheet() {
         if (!this.textures.exists('rail_sheet')) return;
@@ -620,7 +620,7 @@ export class BootScene extends Phaser.Scene {
         const CANVAS_H = 624;
         const src = this.textures.get('rail_sheet').source[0].image;
 
-        const makeTex = (key, frameIndex, squashY = 1) => {
+        const makeTex = (key, frameIndex) => {
             const fx = (frameIndex % 4) * FRAME_W;
             const fy = Math.floor(frameIndex / 4) * FRAME_H;
 
@@ -646,17 +646,18 @@ export class BootScene extends Phaser.Scene {
             if (maxX < 0) return;
 
             const cw = maxX - minX + 1;
-            const ch = Math.round((maxY - minY + 1) * squashY);
+            const ch = maxY - minY + 1;
 
             if (this.textures.exists(key)) this.textures.remove(key);
-            const tex = this.textures.createCanvas(key, CANVAS_W, CANVAS_H);
+            const s = RAIL_ART_SCALE;
+            const tex = this.textures.createCanvas(key, CANVAS_W * s, CANVAS_H * s);
             if (!tex) return;
             const ctx = tex.getContext();
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
-            // Bottom-center anchor: feet on the ground line, squash keeps them there
+            // Bottom-center anchor: feet on the ground line
             const dx = Math.round((CANVAS_W - cw) / 2);
-            ctx.drawImage(scan, minX, minY, cw, maxY - minY + 1, dx, CANVAS_H - ch, cw, ch);
+            ctx.drawImage(scan, minX, minY, cw, maxY - minY + 1, dx * s, (CANVAS_H - ch) * s, cw * s, ch * s);
             tex.refresh();
         };
 
@@ -665,9 +666,10 @@ export class BootScene extends Phaser.Scene {
         // Bottom row: stretched gallops → speed-boost sprint cycle
         for (let i = 0; i < 4; i++) makeTex(`rail_sprint_${i + 1}`, i + 4);
         // Derived poses
-        makeTex('rail_hiding', 2, 0.72);   // crouched low in vegetation
         makeTex('rail_calling', 0);        // head-up alert stance
         makeTex('rail_surprised', 2);      // mid-stride alarm
+
+        this.textures.remove('rail_sheet');
     }
 
     // ─── PLANT SHEET SLICER ────────────────────────────────────
@@ -750,14 +752,15 @@ export class BootScene extends Phaser.Scene {
 
             const paint = (texKey, b) => {
                 if (this.textures.exists(texKey)) this.textures.remove(texKey);
-                const tex = this.textures.createCanvas(texKey, maxW, maxH);
+                const s = PLANT_ART_SCALE;
+                const tex = this.textures.createCanvas(texKey, Math.ceil(maxW * s), Math.ceil(maxH * s));
                 if (!tex) return;
                 const ctx = tex.getContext();
                 ctx.imageSmoothingEnabled = true;
                 ctx.imageSmoothingQuality = 'high';
                 const dx = Math.round((maxW - b.w) / 2);
                 const dy = maxH - b.h;
-                ctx.drawImage(src, b.x, b.y, b.w, b.h, dx, dy, b.w, b.h);
+                ctx.drawImage(src, b.x, b.y, b.w, b.h, dx * s, dy * s, b.w * s, b.h * s);
                 tex.refresh();
             };
 

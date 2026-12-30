@@ -1,4 +1,6 @@
+import { generateSharpTexture } from '../utils/renderResolution.js';
 import * as Phaser from 'phaser';
+import { PLANT_ART_SCALE } from '../utils/artScale.js';
 import { triggerFullscreenAndOrientation, toggleFullscreen } from '../utils/mobile.js';
 import {
     getManualInstallContent,
@@ -32,7 +34,8 @@ export class MenuScene extends Phaser.Scene {
         this.createBackground(width, height);
         this.createMarshDetail(width, height);
         this.createParticles(width, height);
-        this.createTitle(width, height);
+        // The video ends on its own "Rail Refuge" title.
+        if (!this.bgVideo) this.createTitle(width, height);
         this.createButtons(width, height);
         this.createFooter(width, height);
         this.createFullscreenButton(width);
@@ -78,6 +81,7 @@ export class MenuScene extends Phaser.Scene {
                 this.bgVideoScrim.destroy();
                 this.bgVideoScrim = null;
             }
+            this.createTitle(width, height);
         });
 
         try {
@@ -91,7 +95,7 @@ export class MenuScene extends Phaser.Scene {
             }
         });
 
-        // Gentle scrim so the title, buttons and footer stay legible.
+        // Gentle scrim so the buttons and footer stay legible.
         this.bgVideoScrim = this.add.rectangle(
             width / 2, height / 2, width, height, 0x061018, 0.3
         ).setDepth(-17);
@@ -245,7 +249,7 @@ export class MenuScene extends Phaser.Scene {
             const x = Phaser.Math.Between(20, Math.min(width * 0.18, 120));
             const y = marshY + Phaser.Math.Between(24, 60);
             this.add.image(x, y, 'cordgrass')
-                .setScale(Phaser.Math.FloatBetween(0.18, 0.26))
+                .setScale(Phaser.Math.FloatBetween(0.18, 0.26) / PLANT_ART_SCALE)
                 .setAlpha(0.85)
                 .setDepth(-20);
         }
@@ -255,7 +259,7 @@ export class MenuScene extends Phaser.Scene {
             const x = Phaser.Math.Between(Math.max(width * 0.82, width - 140), width - 30);
             const y = marshY + Phaser.Math.Between(24, 60);
             this.add.image(x, y, 'gumplant')
-                .setScale(Phaser.Math.FloatBetween(0.18, 0.28))
+                .setScale(Phaser.Math.FloatBetween(0.18, 0.28) / PLANT_ART_SCALE)
                 .setAlpha(0.92)
                 .setDepth(-20);
         }
@@ -373,6 +377,9 @@ export class MenuScene extends Phaser.Scene {
         this.btnW = compact ? (veryShort ? 270 : 330) : 390;
         this.btnPrimaryH = compact ? (veryShort ? 54 : 76) : 96;
         this.btnSecondaryH = compact ? (veryShort ? 44 : 62) : 78;
+        // Phones are too short to stack both buttons below the video's title.
+        this.buttonsInRow = this.scale.height <= 520 && this.scale.width >= this.btnW * 2 + 16;
+        if (this.buttonsInRow) this.btnSecondaryH = this.btnPrimaryH;
         const radius = compact ? 14 : 20;
 
         const make = (key, w, h, primary, hover) => {
@@ -393,7 +400,7 @@ export class MenuScene extends Phaser.Scene {
                 g.lineStyle(1.5, hover ? 0x9be29b : 0x3ddc84, hover ? 0.9 : 0.5);
                 g.strokeRoundedRect(1, 1, w - 2, h - 2, radius);
             }
-            g.generateTexture(key, w, h);
+            generateSharpTexture(g, key, w, h);
             g.destroy();
         };
 
@@ -405,28 +412,27 @@ export class MenuScene extends Phaser.Scene {
 
     createButtons(width, height) {
         this.createButtonTextures();
-        const { compact, portrait } = this;
+        const { compact } = this;
         const veryShort = height <= 420;
 
         const spacing = veryShort ? 12 : (compact ? 16 : 22);
-        const totalStack = this.btnPrimaryH + this.btnSecondaryH + spacing;
+        const inRow = this.buttonsInRow;
+        const totalH = this.btnPrimaryH + (inRow ? 0 : this.btnSecondaryH + spacing);
         const footerReserve = compact ? 50 : 92;
-        const startY = Math.min(
-            height * (compact ? 0.44 : (portrait ? 0.54 : 0.50)),
-            height - footerReserve - totalStack
-        );
+        // Sit just above the footer, clear of the title in the middle of the video.
+        const startY = height - footerReserve - totalH;
+        const offsetX = inRow ? (this.btnW + spacing) / 2 : 0;
 
         const primaryY = startY + this.btnPrimaryH / 2;
-        const b1 = this.createButton(width / 2, primaryY, 'PLAY', 'menu_btn_primary', veryShort ? '26px' : '36px', '#2b1c07', () => {
+        const b1 = this.createButton(width / 2 - offsetX, primaryY, 'PLAY', 'menu_btn_primary', veryShort ? '26px' : '36px', '#2b1c07', () => {
             this.startGame();
         });
 
-        const y = primaryY + this.btnPrimaryH / 2 + spacing;
-        const b2 = this.createButton(width / 2, y + this.btnSecondaryH / 2, 'SFBBO & VOLUNTEER', 'menu_btn_secondary',
+        this.stackBottom = startY + totalH;
+        const b2 = this.createButton(width / 2 + offsetX, this.stackBottom - this.btnSecondaryH / 2, 'SFBBO & VOLUNTEER', 'menu_btn_secondary',
             veryShort ? '14px' : (compact ? '18px' : '22px'), '#eef7f2', () => this.showSFBBOInfo());
 
         this.menuElements = [b1.btn, b1.text, b2.btn, b2.text];
-        this.stackBottom = y + this.btnSecondaryH;
     }
 
     setMenuButtonsVisible(visible) {
@@ -667,7 +673,7 @@ export class MenuScene extends Phaser.Scene {
         g.fillRoundedRect(0, 0, bw, bh, bh / 2);
         g.lineStyle(1.5, isPrimary ? 0xffd27a : 0x3ddc84, 0.85);
         g.strokeRoundedRect(1, 1, bw - 2, bh - 2, bh / 2);
-        g.generateTexture('modal_close_btn', bw, bh);
+        generateSharpTexture(g, 'modal_close_btn', bw, bh);
         g.destroy();
 
         const btn = this.add.image(cx, cy, 'modal_close_btn')

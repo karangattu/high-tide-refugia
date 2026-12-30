@@ -1,5 +1,7 @@
 import * as Phaser from 'phaser';
 import { getEntityScaleFactor } from '../utils/mobile.js';
+import { RAIL_ART_SCALE } from '../utils/artScale.js';
+import { findCoverAhead } from '../systems/railSteering.js';
 
 const RAIL_BASE_SCALE = 0.11;
 const RAIL_BOOST_SCALE = 0.13;
@@ -14,15 +16,15 @@ export class Rail extends Phaser.Physics.Arcade.Sprite {
 
         const entityScale = getEntityScaleFactor(scene?.scale?.width, scene?.scale?.height);
         this.entityScale = entityScale;
-        this.baseScale = RAIL_BASE_SCALE * entityScale;
-        this.boostScale = RAIL_BOOST_SCALE * entityScale;
-        this.celebrationScale = RAIL_CELEBRATION_SCALE * entityScale;
+        this.baseScale = RAIL_BASE_SCALE * entityScale / RAIL_ART_SCALE;
+        this.boostScale = RAIL_BOOST_SCALE * entityScale / RAIL_ART_SCALE;
+        this.celebrationScale = RAIL_CELEBRATION_SCALE * entityScale / RAIL_ART_SCALE;
         this.setScale(this.baseScale);
         this.setDepth(3);
 
         // Physics properties - adjust for scaled sprite
-        this.body.setSize(520, 380);
-        this.body.setOffset(170, 230);
+        this.body.setSize(520 * RAIL_ART_SCALE, 380 * RAIL_ART_SCALE);
+        this.body.setOffset(170 * RAIL_ART_SCALE, 230 * RAIL_ART_SCALE);
         this.setBounce(0.3);
         this.setCollideWorldBounds(true);
 
@@ -47,7 +49,15 @@ export class Rail extends Phaser.Physics.Arcade.Sprite {
         // Smooth vertical bob via a per-rail sine wave
         this.wobbleFreq = Phaser.Math.FloatBetween(0.0025, 0.004);
         this.wobbleOffset = Phaser.Math.FloatBetween(0, Math.PI * 2);
-        this.wobbleAmp = Phaser.Math.Between(20, 35);
+        this.wobbleAmp = Phaser.Math.Between(8, 16);
+
+        // Rails wander until they spot a plant ahead, then run to it.
+        this.followsCover = true;
+        this.goalY = y;
+        this.wanderY = y;
+        this.nextLookAt = 0;
+        this.nextWanderAt = 0;
+        this.steerVY = 0;
 
         // Animation state
         this.animationTimer = 0;
@@ -115,7 +125,8 @@ export class Rail extends Phaser.Physics.Arcade.Sprite {
         // Apply tweened horizontal speed
         this.body.setVelocityX(this._speedX);
 
-        let targetVY = Math.sin(time * this.wobbleFreq + this.wobbleOffset) * this.wobbleAmp;
+        this.steer(delta);
+        let targetVY = this.steerVY + Math.sin(time * this.wobbleFreq + this.wobbleOffset) * this.wobbleAmp;
         if (this.scene.marshBottom && this.y > this.scene.marshBottom && targetVY > 0) {
             targetVY = -Math.abs(targetVY);
         } else if (this.scene.marshTop && this.y < this.scene.marshTop && targetVY < 0) {
@@ -125,14 +136,15 @@ export class Rail extends Phaser.Physics.Arcade.Sprite {
 
         // Dynamic lean: tilt toward vertical velocity for a natural run feel
         const maxLean = 0.13; // ~7.5 degrees
-        this.setRotation((targetVY / this.wobbleAmp) * maxLean);
+        this.setRotation(Phaser.Math.Clamp(targetVY / 45, -1, 1) * maxLean);
 
         // Animate running frames (gallop cycle while boosting)
         this.animationTimer += delta;
         if (this.animationTimer >= this.animationSpeed) {
             this.animationTimer = 0;
             this.currentFrame = (this.currentFrame + 1) % this.runningFrames.length;
-            if (!this.isSafe && !this.isPanicking) {
+            // Keep running in cover too; the fade alone shows it is hidden.
+            if (!this.isPanicking) {
                 const frames = this.isBoosting ? this.sprintFrames : this.runningFrames;
                 this.setTexture(frames[this.currentFrame]);
             }
@@ -147,6 +159,29 @@ export class Rail extends Phaser.Physics.Arcade.Sprite {
         }
     }
 
+    /** Pick a height to run towards and turn smoothly to it. */
+    steer(delta) {
+        const { marshTop, marshBottom, plants } = this.scene;
+        if (!this.followsCover || !plants) return;
+        this.nextLookAt -= delta;
+        this.nextWanderAt -= delta;
+        const height = marshBottom - marshTop;
+        if (this.nextWanderAt <= 0) {
+            this.nextWanderAt = Phaser.Math.Between(1100, 2000);
+            this.wanderY = Phaser.Math.Clamp(
+                this.y + Phaser.Math.FloatBetween(-0.4, 0.4) * height, marshTop + 12, marshBottom - 12
+            );
+        }
+        if (this.nextLookAt <= 0) {
+            this.nextLookAt = 200;
+            const cover = findCoverAhead(this.x, this.y, plants.children.entries, height);
+            this.goalY = cover ? cover.y : this.wanderY;
+        }
+        const maxVY = this.baseSpeed * 0.8;
+        const wantedVY = Phaser.Math.Clamp((this.goalY - this.y) * 2.5, -maxVY, maxVY);
+        this.steerVY += (wantedVY - this.steerVY) * Math.min(1, delta / 180);
+    }
+
     enterPlant() {
         if (!this.scene || !this.isAlive || this.isSafe) return;
         this.isSafe = true;
@@ -156,12 +191,9 @@ export class Rail extends Phaser.Physics.Arcade.Sprite {
         if (this.scene.tweens) {
             this.scene.tweens.add({
                 targets: this,
-                alpha: 0.55,
+                alpha: 0.85,
                 duration: 150,
                 ease: 'Sine.easeOut',
-                onComplete: () => {
-                    if (this.scene && this.isSafe) this.setTexture('rail_hiding');
-                }
             });
         }
 
@@ -203,7 +235,7 @@ export class Rail extends Phaser.Physics.Arcade.Sprite {
         this._tweenSpeed(this.baseSpeed * 1.5, 250);
 
         this.isBoosting = true;
-        if (!this.isSafe && !this.isPanicking) {
+        if (!this.isPanicking) {
             this.setTexture(this.sprintFrames[this.currentFrame]);
         }
 
@@ -358,11 +390,7 @@ export class Rail extends Phaser.Physics.Arcade.Sprite {
     clearPanic() {
         if (!this.isAlive || !this.isPanicking) return;
         this.isPanicking = false;
-        if (this.isSafe) {
-            this.setTexture('rail_hiding');
-        } else {
-            this.setTexture(this.runningFrames[this.currentFrame]);
-        }
+        this.setTexture(this.runningFrames[this.currentFrame]);
         this.setScale(this.baseScale);
     }
 

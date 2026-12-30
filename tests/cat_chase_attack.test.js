@@ -15,16 +15,8 @@ test('Cat resets chase tracking timer and distance in startChase override', () =
 
 test('Cat constructor configures responsive vision, scent sensing, and steer rate', () => {
     assert.match(catContent, /this\.visionRange\s*=\s*185;/, 'Cat visionRange must be at least 185');
-    assert.match(catContent, /this\.senseRadius\s*=\s*90;/, 'Cat senseRadius must be configured for close-range detection');
+    assert.match(catContent, /this\.senseRadius\s*=\s*45;/, 'Cat senseRadius must be configured for close-range detection');
     assert.match(catContent, /this\.steerRate\s*=\s*16;/, 'Cat steerRate must be responsive');
-});
-
-test('GroundPredator canSeeRail detects prey within senseRadius regardless of facing', () => {
-    assert.match(
-        catContent,
-        /if\s*\(\s*this\.senseRadius\s*&&\s*distance\s*<=\s*this\.senseRadius\s*\)\s*return\s*true;/,
-        'canSeeRail must allow detection within senseRadius'
-    );
 });
 
 test('Cat stuck abort only triggers when clamped against marsh or water boundary', () => {

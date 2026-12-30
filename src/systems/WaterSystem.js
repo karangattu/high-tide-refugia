@@ -3,9 +3,8 @@ export class WaterSystem {
         this.scene = scene;
         this.startX = startX;
         this.currentX = startX;
-        this.baseSpeed = 8;
-        this.currentSpeed = this.baseSpeed;
-        this.isKingTide = false;
+        this.rise = null;
+        this.wetEdge = [];
         this.elapsed = 0;
 
         const { height } = scene.scale;
@@ -32,22 +31,28 @@ export class WaterSystem {
         }).setDepth(7);
     }
 
-    /** Surf-beat surge: asymmetric cycle — quick push up the beach,
-     *  slow drain back, like real swash. Range -8..+8. */
+    /** Swash: each wave pushes up the mud quickly and drains back slowly. */
     getSurge(t) {
-        const cycle = Math.sin(t * 0.0017) * 0.5 + 0.5;
-        return Math.pow(cycle, 1.7) * 16 - 8;
+        const cycle = Math.sin(t * 0.0012) * 0.5 + 0.5;
+        return Math.pow(cycle, 1.7) * 14 - 7;
+    }
+
+    /** The marsh is not flat: water runs up low creeks before it covers the
+     *  ground between them. Fades in as the tide leaves its starting line. */
+    getCreekReach(y) {
+        const u = (y - this.topY) / this.stripH;
+        const creek = (centre, width) => Math.exp(-(((u - centre) / width) ** 2));
+        const shape = creek(0.1, 0.05) * 34 + creek(0.31, 0.04) * 20 + creek(0.8, 0.07) * 48
+            + Math.sin(u * 11) * 6;
+        const flooded = Math.max(0, this.currentX - this.startX) / 150;
+        return shape * Math.min(1, flooded);
     }
 
     getWaveOffset(y, t) {
-        // Long swells traveling along the shore
-        const swell1 = Math.sin(y * 0.014 + t * 0.0021) * 12;
-        const swell2 = Math.cos(y * 0.036 - t * 0.003) * 6.5;
-        // Wind chop riding on top of the swells
-        const chop = Math.sin(y * 0.085 + t * 0.0052) * 2.5;
-        // Traveling breaker bulge running down the shoreline
-        const breaker = Math.sin(y * 0.0075 - t * 0.0016) * 9;
-        return swell1 + swell2 + chop + breaker + this.getSurge(t);
+        const swell = Math.sin(y * 0.014 + t * 0.0011) * 5
+            + Math.cos(y * 0.036 - t * 0.0016) * 3
+            + Math.sin(y * 0.085 + t * 0.0028) * 1.2;
+        return swell + this.getSurge(t) + this.getCreekReach(y);
     }
 
     /** 0..1 — how hard the wave is breaking at this point of the edge.
@@ -64,14 +69,34 @@ export class WaterSystem {
         return this.currentX + offset;
     }
 
+    /** Fill between two edges running down the shore. Emits triangles directly:
+     *  a filled path would be re-triangulated by Phaser every frame. */
+    fillStrip(g, points, leftOf, rightOf) {
+        for (let i = 0; i < points.length - 1; i++) {
+            const a = points[i], b = points[i + 1];
+            const la = leftOf(a), ra = rightOf(a), lb = leftOf(b), rb = rightOf(b);
+            g.fillTriangle(la, a.y, ra, a.y, lb, b.y);
+            g.fillTriangle(ra, a.y, rb, b.y, lb, b.y);
+        }
+    }
+
+    /** Few-pixel foam dot as an octagon; fillCircle uses ~100 points each. */
+    fillDot(g, x, y, r) {
+        const k = r * Math.SQRT1_2;
+        g.fillRect(x - k, y - k, k * 2, k * 2);
+        g.fillTriangle(x - k, y - k, x, y - r, x + k, y - k);
+        g.fillTriangle(x + k, y - k, x + r, y, x + k, y + k);
+        g.fillTriangle(x + k, y + k, x, y + r, x - k, y + k);
+        g.fillTriangle(x - k, y + k, x - r, y, x - k, y - k);
+    }
+
     update(delta) {
         this.elapsed += delta;
 
-        const movement = this.currentSpeed * (delta / 1000);
-        this.currentX += movement;
+        this.advanceTide(delta);
 
         const isMobile = this.scene?.scale?.height <= 520 || (this.scene?.scale?.width < 768 && this.scene?.scale?.height < 600);
-        const step = isMobile ? 16 : 12;
+        const step = isMobile ? 8 : 12;
         const points = [];
         for (let y = this.topY; y <= this.bottomY + step; y += step) {
             const clampedY = Math.min(y, this.bottomY);
@@ -84,103 +109,58 @@ export class WaterSystem {
 
         const t = this.elapsed;
 
-        // ── Wet sand: dark sheen reaching ahead of the waterline where
-        //    the last swash ran up the beach ──
+        // ── Wet mud: darkened by the last wave, drying slowly behind it ──
+        const drying = delta * 0.006;
+        points.forEach((p, i) => {
+            this.wetEdge[i] = Math.max(p.x + 5, (this.wetEdge[i] ?? 0) - drying);
+            p.wet = this.wetEdge[i];
+        });
         this.wetSandGraphics.clear();
-        this.wetSandGraphics.fillStyle(0x1d1a12, 0.46);
-        this.wetSandGraphics.beginPath();
-        this.wetSandGraphics.moveTo(0, this.topY);
-        for (let i = 0; i < points.length; i++) {
-            const surgeLead = 16 + Math.sin(points[i].y * 0.02 + t * 0.0015) * 7;
-            this.wetSandGraphics.lineTo(points[i].x + surgeLead, points[i].y);
-        }
-        this.wetSandGraphics.lineTo(0, this.bottomY);
-        this.wetSandGraphics.closePath();
-        this.wetSandGraphics.fillPath();
+        this.wetSandGraphics.fillStyle(0x1d1a12, 0.42);
+        this.fillStrip(this.wetSandGraphics, points, () => 0, p => p.wet);
 
+        // ── Water: clear at the edge, deeper and darker further out, so
+        //    plants sink from view gradually as the tide passes them ──
         this.waterGraphics.clear();
-        this.waterGraphics.fillStyle(0x0e3b52, 0.95);
-        this.waterGraphics.beginPath();
-        this.waterGraphics.moveTo(0, this.topY);
-        for (let i = 0; i < points.length; i++) {
-            this.waterGraphics.lineTo(points[i].x, points[i].y);
-        }
-        this.waterGraphics.lineTo(0, this.bottomY);
-        this.waterGraphics.closePath();
-        this.waterGraphics.fillPath();
-
-        // ── Shallow luminous band where light catches the thin water ──
-        if (points.length > 0) {
-            const firstInset = Math.max(0, points[0].x - (18 + Math.sin(points[0].y * 0.03) * 6));
-            this.waterGraphics.fillStyle(0x3598b8, 0.28);
-            this.waterGraphics.beginPath();
-            this.waterGraphics.moveTo(firstInset, points[0].y);
-            for (let i = 1; i < points.length; i++) {
-                const shallowInset = Math.max(0, points[i].x - (18 + Math.sin(points[i].y * 0.03) * 6));
-                this.waterGraphics.lineTo(shallowInset, points[i].y);
-            }
-            for (let i = points.length - 1; i >= 0; i--) {
-                this.waterGraphics.lineTo(points[i].x, points[i].y);
-            }
-            this.waterGraphics.closePath();
-            this.waterGraphics.fillPath();
-
-            // ── Brighter glassy strip right at the edge ──
-            const firstEdgeInset = Math.max(0, points[0].x - (8 + Math.sin(points[0].y * 0.05 + t * 0.002) * 3));
-            this.waterGraphics.fillStyle(0x7fd4e8, 0.22);
-            this.waterGraphics.beginPath();
-            this.waterGraphics.moveTo(firstEdgeInset, points[0].y);
-            for (let i = 1; i < points.length; i++) {
-                const edgeInset = Math.max(0, points[i].x - (8 + Math.sin(points[i].y * 0.05 + t * 0.002) * 3));
-                this.waterGraphics.lineTo(edgeInset, points[i].y);
-            }
-            for (let i = points.length - 1; i >= 0; i--) {
-                this.waterGraphics.lineTo(points[i].x, points[i].y);
-            }
-            this.waterGraphics.closePath();
-            this.waterGraphics.fillPath();
+        this.waterGraphics.fillStyle(0x4f9a9c, 0.4);
+        this.fillStrip(this.waterGraphics, points, () => 0, p => p.x);
+        this.waterGraphics.fillStyle(0x0f4a60, 0.24);
+        for (let layer = 1; layer <= 6; layer++) {
+            this.fillStrip(this.waterGraphics, points, () => 0, p => Math.max(0, p.x - layer * 20));
         }
 
+        // ── Light glinting on slow ripples ──
+        const ripples = 14;
+        for (let i = 0; i < ripples; i++) {
+            const point = points[Math.floor((i + 0.5) / ripples * points.length)];
+            const length = 12 + (i % 4) * 7;
+            const room = point.x - length - 16;
+            if (room <= 0) continue;
+            const x = ((i * 0.618 + t * 0.00002) % 1) * room;
+            const alpha = 0.12 + Math.sin(t * 0.0015 + i * 2.1) * 0.1;
+            this.waterGraphics.lineStyle(1.5, 0xc8eef0, alpha);
+            this.waterGraphics.beginPath();
+            this.waterGraphics.moveTo(x, point.y);
+            this.waterGraphics.lineTo(x + length, point.y);
+            this.waterGraphics.strokePath();
+        }
+
+        // ── Foam: a thin broken line at the edge and a fainter one behind ──
         this.foamGraphics.clear();
-
-        // ── Soft aqua glow hugging the crest ──
-        this.foamGraphics.lineStyle(10, 0x7fe4f0, 0.16);
-        this.foamGraphics.beginPath();
-        this.foamGraphics.moveTo(points[0].x, points[0].y);
-        for (let i = 1; i < points.length; i++) {
-            this.foamGraphics.lineTo(points[i].x, points[i].y);
-        }
-        this.foamGraphics.strokePath();
-
-        // ── Crest: thickness & opacity follow the breaker intensity,
-        //    so the foam swells where the wave is actually breaking ──
         for (let i = 0; i < points.length - 1; i++) {
-            const p0 = points[i];
-            const p1 = points[i + 1];
-            this.foamGraphics.lineStyle(1.5 + p0.foam * 4.5, 0xffffff, 0.45 + p0.foam * 0.5);
-            this.foamGraphics.beginPath();
-            this.foamGraphics.moveTo(p0.x, p0.y);
-            this.foamGraphics.lineTo(p1.x, p1.y);
-            this.foamGraphics.strokePath();
+            const a = points[i], b = points[i + 1];
+            this.strokeSegment(1 + a.foam * 2.2, 0.25 + a.foam * 0.5, a, b, 0);
+            this.strokeSegment(1, a.foam * 0.3, a, b, 13);
         }
 
-        // ── Trailing foam flecks left behind the receding edge ──
-        this.foamGraphics.fillStyle(0xffffff, 0.28);
+        // ── Flecks of foam left behind the edge ──
+        this.foamGraphics.fillStyle(0xffffff, 0.25);
         for (let i = 0; i < points.length; i += 2) {
             const p = points[i];
             const hash = Math.sin(i * 12.9898) * 43758.5453;
             const frac = hash - Math.floor(hash);
-            const driftBack = 8 + frac * 30 + Math.sin(t * 0.002 + i) * 4;
-            this.foamGraphics.fillCircle(p.x - driftBack, p.y, 1 + frac * 2);
-        }
-
-        // ── Crest bubbles, swelling where the wave breaks ──
-        this.foamGraphics.fillStyle(0xffffff, 0.7);
-        for (let i = 0; i < points.length; i += 2) {
-            const p = points[i];
-            const bob = Math.sin(t * 0.003 + i) * 3;
-            const r = (1.5 + p.foam * 3) + Math.sin(t * 0.004 + i * 2) * 1.2;
-            this.foamGraphics.fillCircle(p.x + bob, p.y, Math.max(0.5, r));
+            const driftBack = 6 + frac * 34 + Math.sin(t * 0.001 + i) * 4;
+            this.fillDot(this.foamGraphics, p.x - driftBack, p.y + frac * 10, 0.8 + frac);
         }
 
         const midY = (this.topY + this.bottomY) / 2;
@@ -189,13 +169,32 @@ export class WaterSystem {
         return this.currentX;
     }
 
-    setSpeed(speed) {
-        this.currentSpeed = speed;
+    strokeSegment(width, alpha, a, b, inset) {
+        this.foamGraphics.lineStyle(width, 0xffffff, alpha);
+        this.foamGraphics.beginPath();
+        this.foamGraphics.moveTo(a.x - inset, a.y);
+        this.foamGraphics.lineTo(b.x - inset, b.y);
+        this.foamGraphics.strokePath();
     }
 
-    triggerKingTide() {
-        this.isKingTide = true;
-        this.currentSpeed = this.baseSpeed * 2;
+    /** Rise to `toX` like a real tide: slow at first, fastest halfway, then
+     *  easing to a standstill at high water. */
+    startRise(toX, duration) {
+        this.rise = { fromX: this.currentX, toX, duration, time: 0 };
+    }
+
+    advanceTide(delta) {
+        const rise = this.rise;
+        if (!rise) return;
+        rise.time = Math.min(rise.duration, rise.time + delta);
+        const eased = (1 - Math.cos(Math.PI * rise.time / rise.duration)) / 2;
+        this.currentX = rise.fromX + (rise.toX - rise.fromX) * eased;
+        if (rise.time >= rise.duration) this.rise = null;
+    }
+
+    /** Surge announcing the final wave: higher and much faster. */
+    triggerKingTide(toX, duration) {
+        this.startRise(toX, duration);
 
         if (!this.scene.reducedMotion) this.scene.cameras.main.shake(500, 0.01);
 
@@ -234,8 +233,8 @@ export class WaterSystem {
 
     reset() {
         this.currentX = this.startX;
-        this.currentSpeed = this.baseSpeed;
-        this.isKingTide = false;
+        this.rise = null;
+        this.wetEdge = [];
         this.elapsed = 0;
 
         if (this.wetSandGraphics) this.wetSandGraphics.clear();

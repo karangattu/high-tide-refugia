@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 
 const TEXT_RES = window.devicePixelRatio || 2;
 import { Rail } from '../entities/Rail.js';
-import { Plant, PlantPreview, getPlantTypeForX, getPlantZoneForX, PLANT_TYPES } from '../entities/Plant.js';
+import { Plant, PlantPreview, getPlantTypeForX, PLANT_TYPES } from '../entities/Plant.js';
 import { Wrack } from '../entities/Wrack.js';
 import { Cat } from '../entities/predators/Cat.js';
 import { Fox } from '../entities/predators/Fox.js';
@@ -12,11 +12,29 @@ import { scheduleSaltMarshMouseRuns } from '../effects/SaltMarshMouseRun.js';
 import { WaterSystem } from '../systems/WaterSystem.js';
 import { SeedBank } from '../systems/SeedBank.js';
 import { ScoreManager, computeCorridorConnectivity } from '../systems/ScoreManager.js';
-import { LevelManager } from '../systems/LevelManager.js';
+import { LevelManager, MAX_RAILS_LOST } from '../systems/LevelManager.js';
 import { TutorialFlow, createTutorialPlantTargets } from '../systems/TutorialFlow.js';
 import { FloatingSeeds } from '../systems/FloatingSeeds.js';
 import { getRandomMarshFact } from '../data/marshFacts.js';
+import { VisionZones } from '../effects/VisionZones.js';
 import { audioFx } from '../utils/audioFx.js';
+import { PLANT_ART_SCALE } from '../utils/artScale.js';
+import { bakeGraphics } from '../utils/bakedGraphics.js';
+
+// How far across the marsh the water reaches at high tide, and in the final
+// king tide. It never reaches the refuge, but drowns the plants on the way.
+const HIGH_TIDE_REACH = 0.45;
+const HIGH_TIDE_MS = 45000;
+const KING_TIDE_REACH = 0.62;
+const KING_TIDE_MS = 14000;
+
+// Rails take about this long to cross on any screen, so games last the same.
+const CROSSING_SECONDS = 7;
+const PHONE_MARSH_WIDTH = 620;
+
+const MIN_PLANT_SPACING = 40;
+const REFUGE_EDGE_FORGIVENESS = 40;
+const TOUCH_DRAG_THRESHOLD = 12;
 
 export class GameScene extends Phaser.Scene {
     constructor() {
@@ -33,7 +51,14 @@ export class GameScene extends Phaser.Scene {
         this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         this.isGameOver = false;
         this.waveTransitionActive = false;
-        this.safeZoneX = width - 100;
+        // Where the refuge visibly begins, which is also as far as you can plant.
+        this.safeZoneX = width - 150;
+        const marshWidth = this.safeZoneX - 70;
+        this.railSpeed = marshWidth / CROSSING_SECONDS / 100;
+        // Wider marshes need more seeds, and faster hunters for their faster rails.
+        this.marshScale = Phaser.Math.Clamp(marshWidth / PHONE_MARSH_WIDTH, 1, 2);
+        this.hunterSpeedScale = 1 + (this.marshScale - 1) * 0.4;
+        this.visionZones = new VisionZones(this);
         this.corridorDirty = true;
         this.corridorStatus = { connected: false, grade: 'D', plants: 0, path: [] };
 
@@ -45,10 +70,12 @@ export class GameScene extends Phaser.Scene {
         this.tutorialElements = [];
         this.tutorialMarkers = [];
         this.tutorialRail = null;
+        this.tutorialMessagePanel = null;
         this.tutorialRefugeShown = false;
-        this.tutorialHarrier = null;
         this.skipTutorialButton = null;
         this.levelStartElements = [];
+        this.kingTideTriggered = false;
+        this.coachedTopics = new Set();
 
         // Active-play state
         this.lastSeedTapTime = 0;
@@ -250,7 +277,7 @@ export class GameScene extends Phaser.Scene {
                 : Phaser.Math.FloatBetween(0.24, 0.32);
             if (isMobileLandscape) x = Math.min(x, 45);
             const cg = this.add.image(x, y, 'cordgrass_8')
-                .setScale(scale)
+                .setScale(scale / PLANT_ART_SCALE)
                 .setDepth(6);
             this.tweens.add({
                 targets: cg,
@@ -273,6 +300,10 @@ export class GameScene extends Phaser.Scene {
             upland.fillRect(uplandX - 70, marshY, 100, height - marshY);
         }
 
+        // None of this scenery changes during play: draw it once.
+        bakeGraphics(this, [sky, sun, water, refl, marsh, foam, reeds, upland], 0, 0, width, height)
+            .setDepth(-30);
+
         // Single vertical row of decorative gumplants down the upland
         // refuge — one fixed column so it reads as a border, not a thicket.
         const gumplantRowX = uplandX + (isMobileLandscape ? 75 : 55);
@@ -290,11 +321,11 @@ export class GameScene extends Phaser.Scene {
                 ? Phaser.Math.FloatBetween(0.14, 0.18)
                 : Phaser.Math.FloatBetween(0.26, 0.34);
             const gp = this.add.image(x, y, 'gumplant_8')
-                .setScale(scale)
+                .setScale(scale / PLANT_ART_SCALE)
                 .setDepth(2);
             this.tweens.add({
                 targets: gp,
-                scaleX: scale * 1.04,
+                scaleX: (scale / PLANT_ART_SCALE) * 1.04,
                 duration: Phaser.Math.Between(2400, 3800),
                 yoyo: true,
                 repeat: -1,
@@ -355,10 +386,16 @@ export class GameScene extends Phaser.Scene {
     }
 
     setupInput() {
-        const aim = pointer => ({
-            x: pointer.x,
-            y: pointer.wasTouch ? pointer.y - 52 : pointer.y,
-        });
+        // A tap plants where you tap. Once a finger drags, aim above it so the
+        // plant is not hidden underneath.
+        const aim = pointer => {
+            const dragging = pointer.wasTouch
+                && pointer.getDistance() > TOUCH_DRAG_THRESHOLD * this.cameras.main.zoom;
+            return {
+                x: this.clampToMarshEdge(pointer.worldX),
+                y: dragging ? pointer.worldY - 52 : pointer.worldY,
+            };
+        };
         const preview = pointer => {
             const { x, y } = aim(pointer);
             this.plantPreview.setPlantType(getPlantTypeForX(x, this.scale.width));
@@ -381,9 +418,9 @@ export class GameScene extends Phaser.Scene {
                 preview(pointer);
                 return;
             }
-            const planted = this.tryPlantAt(pointer.x, pointer.y);
+            const planted = this.tryPlantAt(target.x, target.y);
             if (!planted && !this.tutorialActive && this.seedBank.canPlant()) {
-                this.rustleAt(pointer.x, pointer.y);
+                this.rustleAt(target.x, target.y);
             }
         });
         this.input.on('pointerup', pointer => {
@@ -417,6 +454,7 @@ export class GameScene extends Phaser.Scene {
 
     onRailCaught(rail) {
         this.scoreManager.railLost(rail, 'predator');
+        this.coach('predator', 'A hunter caught a rail in the open. Plant ahead of rails to steer them clear.');
     }
 
     getPlacementFailure(x, y) {
@@ -426,8 +464,33 @@ export class GameScene extends Phaser.Scene {
         }
         if (y < this.marshTop || y > this.marshBottom || x > this.scale.width - 150) return 'Plant inside the marsh';
         if (x < this.waterSystem.getWaterX(y) + 30) return 'Too close to the tide';
-        if (this.plants.children.entries.some(p => Math.hypot(x - p.x, y - p.y) < 50)) return 'Too close to another plant';
+        if (this.plants.children.entries.some(p => Math.hypot(x - p.x, y - p.y) < MIN_PLANT_SPACING)) return 'Too close to another plant';
         return this.seedBank.canPlant() ? '' : 'Need seeds';
+    }
+
+    /** Let a tap just past the last plantable spot count as that spot. */
+    clampToMarshEdge(x) {
+        const edge = this.scale.width - 150;
+        return !this.tutorialActive && x > edge && x <= edge + REFUGE_EDGE_FORGIVENESS ? edge : x;
+    }
+
+    /** Explain something the first time it happens in a game. */
+    coach(topic, message) {
+        if (this.tutorialActive || this.coachedTopics.has(topic)) return;
+        this.coachedTopics.add(topic);
+        this.events.emit('placementFeedback', message, 5000);
+    }
+
+    getTideStatus() {
+        const { startX, currentX } = this.waterSystem;
+        const percent = Math.round(100 * (currentX - startX) / (this.getTideX(KING_TIDE_REACH) - startX));
+        const label = this.kingTideTriggered ? 'KING TIDE' : this.waterSystem.rise ? 'TIDE RISING' : 'TIDE';
+        return { label, percent };
+    }
+
+    getTideX(reach) {
+        const { startX } = this.waterSystem;
+        return startX + (this.safeZoneX - startX) * reach;
     }
 
     canPlantAt(x, y) {
@@ -522,11 +585,10 @@ export class GameScene extends Phaser.Scene {
         // Reset water
         if (this.waterSystem) {
             this.waterSystem.reset();
-            this.waterSystem.setSpeed(this.tutorialComplete ? config.waterSpeed : 0);
         }
 
         // Update seed bank
-        this.seedBank.maxSeeds = config.maxSeeds;
+        this.seedBank.maxSeeds = Math.round(config.maxSeeds * this.marshScale);
         this.seedBank.setRegenRate(config.seedRegen);
         this.seedBank.reset();
 
@@ -557,9 +619,7 @@ export class GameScene extends Phaser.Scene {
 
         if (this.waterSystem) {
             this.waterSystem.reset();
-            // Keep the preparation window comparable on narrow and wide screens.
-            this.waterSystem.baseSpeed = Math.min(config.waterSpeed, (this.safeZoneX - 100) / 200);
-            this.waterSystem.setSpeed(this.waterSystem.baseSpeed);
+            this.waterSystem.startRise(this.getTideX(HIGH_TIDE_REACH), HIGH_TIDE_MS);
         }
 
         this.waveStarting = true;
@@ -585,6 +645,7 @@ export class GameScene extends Phaser.Scene {
         // Practice predators stay on patrol so the shelter lesson is easy to follow.
         cat.patrolOnly = true;
         cat.patrolSpeed = 65;
+        cat.visionRange = 200;
         this.groundPredators.add(cat);
         this.tutorialPredator = cat;
     }
@@ -612,6 +673,7 @@ export class GameScene extends Phaser.Scene {
             );
             if (config.catVisionRange) cat.visionRange = config.catVisionRange;
             if (config.catChaseSpeed) cat.chaseSpeed = config.catChaseSpeed;
+            this.fitHunterToMarsh(cat);
             this.groundPredators.add(cat);
         }
 
@@ -620,6 +682,9 @@ export class GameScene extends Phaser.Scene {
             const startX = zoneStart + 80 + i * 220;
             const startY = top + ((bottom - top) * (0.35 + i * 0.3));
             const fox = new Fox(this, startX, startY);
+            if (config.foxVisionRange) fox.visionRange = config.foxVisionRange;
+            if (config.foxChaseSpeed) fox.chaseSpeed = config.foxChaseSpeed;
+            this.fitHunterToMarsh(fox);
             this.groundPredators.add(fox);
         }
 
@@ -630,14 +695,22 @@ export class GameScene extends Phaser.Scene {
             harrier.maxY = bottom;
             harrier.minX = zoneStart;
             harrier.maxX = this.safeZoneX || (width - 100);
+            harrier.speed *= this.hunterSpeedScale;
             this.harriers.add(harrier);
         }
     }
 
+    fitHunterToMarsh(predator) {
+        // On a phone the same view would cover most of the marsh.
+        if (this.marshScale < 1.2) predator.visionRange *= 0.85;
+        predator.patrolSpeed *= this.hunterSpeedScale;
+        predator.chaseSpeed *= this.hunterSpeedScale;
+    }
+
     triggerKingTideEvent() {
-        if (this.kingTideTriggered && this.waterSystem?.isKingTide) return;
+        if (this.kingTideTriggered) return;
         this.kingTideTriggered = true;
-        if (this.waterSystem) this.waterSystem.triggerKingTide();
+        this.waterSystem.triggerKingTide(this.getTideX(KING_TIDE_REACH), KING_TIDE_MS);
         this.time.delayedCall(900, () => this.spawnKingTideWrack());
     }
 
@@ -705,9 +778,9 @@ export class GameScene extends Phaser.Scene {
         }).setOrigin(0.5).setDepth(100);
 
         const nameText = this.add.text(width / 2, bandY + 30,
-            'Survive the rising tide', {
+            'Rails run to plants they can see. Steer them past the hunters', {
             fontFamily: 'Mona Sans',
-            fontSize: compact ? '28px' : '40px',
+            fontSize: compact ? '22px' : '34px',
             color: '#ffffff',
             stroke: '#000000',
             strokeThickness: 5,
@@ -727,7 +800,7 @@ export class GameScene extends Phaser.Scene {
                     targets: [levelText, nameText],
                     alpha: 0,
                     y: '-=50',
-                    delay: 1800,
+                    delay: 1300,
                     duration: 500,
                     onComplete: () => {
                         levelText.destroy();
@@ -747,63 +820,22 @@ export class GameScene extends Phaser.Scene {
 
         const waterX = this.waterSystem ? this.waterSystem.getWaterX() : 50;
         const left = Math.max(waterX + 80, 110);
-        const right = Math.max(left + 220, this.scale.width - 190);
+        const right = Math.max(left + 220, this.scale.width - 155);
         this.tutorialLaneY = (this.marshTop + this.marshBottom) / 2;
-        this.tutorialFlow = new TutorialFlow(
-            createTutorialPlantTargets(left, right, this.tutorialLaneY, 5),
-            { guided: true }
+        // Most of the path is already planted; the player fills the gap.
+        const patches = createTutorialPlantTargets(
+            left, right, this.tutorialLaneY, Math.max(5, Math.ceil((right - left) / 90) + 1)
         );
+        const gap = patches.splice(Math.floor(patches.length / 2) - 1, 3);
+        patches.forEach(({ x, y }) => {
+            this.plants.add(new Plant(this, x, y, getPlantTypeForX(x, this.scale.width)));
+        });
+        this.corridorDirty = true;
+        this.tutorialFlow = new TutorialFlow(gap, { guided: true });
 
-        this.createZonationGuide();
         this.createSkipTutorialButton();
 
         this.beginTutorialPlanting();
-    }
-
-    /**
-     * A colour-coded elevation legend for the tutorial: low marsh mudflat on
-     * the left shades up through the marsh plain into the upland refugia on the
-     * right. Each band names the native species that grows at that elevation.
-     */
-    createZonationGuide() {
-        const { width } = this.scale;
-        const minX = 60;
-        const maxX = Math.max(minX + 100, width - 150);
-        const bandW = (maxX - minX) / PLANT_TYPES.length;
-        const bandY = this.marshBottom - 8;
-        const colors = [0x6b8f3a, 0x8a9a3a, 0xa8a83f, 0xb0a04a, 0x5d8a3a];
-
-        const strip = this.add.graphics().setDepth(9).setAlpha(0.85);
-        strip.fillStyle(0x07150c, 0.55);
-        strip.fillRoundedRect(minX - 4, bandY - 13, maxX - minX + 8, 22, 5);
-
-        PLANT_TYPES.forEach((plant, i) => {
-            const bx = minX + i * bandW;
-            strip.fillStyle(colors[i], 0.5);
-            strip.fillRect(bx, bandY - 11, bandW - 2, 5);
-
-            const label = this.add.text(bx + bandW / 2, bandY + 4, plant.label, {
-                fontFamily: 'Mona Sans',
-                fontSize: '10px',
-                fontStyle: 'bold',
-                color: '#eef7f2',
-                resolution: TEXT_RES,
-            }).setOrigin(0.5).setDepth(10);
-
-            this.tutorialElements.push(label);
-        });
-        this.tutorialElements.push(strip);
-
-        const arrow = this.add.text(
-            (minX + maxX) / 2, bandY - 24,
-            'LOW MARSH  →  UPLAND REFUGIA', {
-            fontFamily: 'Mona Sans',
-            fontSize: '11px',
-            fontStyle: 'bold',
-            color: '#9be29b',
-            resolution: TEXT_RES,
-        }).setOrigin(0.5).setDepth(10);
-        this.tutorialElements.push(arrow);
     }
 
     createSkipTutorialButton() {
@@ -893,10 +925,9 @@ export class GameScene extends Phaser.Scene {
         this.tutorialFlow.beginPlanting();
         const placed = this.tutorialFlow.placements;
         const target = this.tutorialFlow.targets[placed];
-        const zone = getPlantZoneForX(target.x, this.scale.width);
         this.setTutorialMessage(
-            `1/3 · PLANT A SAFE ROUTE · ${placed}/5`,
-            `Plant ${zone.label} at marker ${placed + 1}. Tap to plant, or drag and release on touch screens. Practice predators only patrol.`
+            `1/3 · FILL THE GAP · ${placed}/${this.tutorialFlow.targets.length}`,
+            'Rails run from plant to plant to reach the refuge. Tap the marker to plant cover.'
         );
 
         // One target at a time keeps the next action clear on small screens.
@@ -944,7 +975,7 @@ export class GameScene extends Phaser.Scene {
         }
 
         this.clearTutorialMarkers();
-        this.beginTutorialTideDemo();
+        this.beginRefugeDemonstration();
     }
 
     clearTutorialMarkers() {
@@ -964,15 +995,11 @@ export class GameScene extends Phaser.Scene {
      */
     beginTutorialTideDemo() {
         this.setTutorialMessage(
-            '2/3 · WATCH THE TIDE',
-            'The tide floods low ground first. Place patches close together to keep rails sheltered on their way to the uplands.'
+            '3/3 · THE TIDE IS RISING',
+            'Flooded plants stop working. Keep planting ahead of the water.'
         );
 
         const ws = this.waterSystem;
-        if (!ws) {
-            this.beginRefugeDemonstration();
-            return;
-        }
         const startX = ws.currentX;
         const lowMarshX = startX + 140;
 
@@ -984,7 +1011,7 @@ export class GameScene extends Phaser.Scene {
             onComplete: () => {
                 if (!this.tutorialActive) return;
                 this.particleManager.emitWaterSplash(lowMarshX, this.tutorialLaneY);
-                this.time.delayedCall(450, () => {
+                this.time.delayedCall(1200, () => {
                     if (!this.tutorialActive) return;
                     this.tweens.add({
                         targets: ws,
@@ -992,7 +1019,7 @@ export class GameScene extends Phaser.Scene {
                         duration: 1000,
                         ease: 'Sine.easeOut',
                         onComplete: () => {
-                            if (this.tutorialActive) this.beginRefugeDemonstration();
+                            if (this.tutorialActive) this.finishTutorial();
                         },
                     });
                 });
@@ -1003,28 +1030,11 @@ export class GameScene extends Phaser.Scene {
     beginRefugeDemonstration() {
         if (!this.tutorialActive) return;
         this.clearTutorialMarkers();
-        this.spawnTutorialHarrier();
         this.setTutorialMessage(
-            '3/3 · FOLLOW THE RAIL',
-            'Watch the rail fade into vegetation, then run to the uplands. In the game, exposed rails can be caught by cats or harriers.'
+            '2/3 · HIDDEN MEANS SAFE',
+            'Yellow shows what the cat can see. Rails inside plants stay hidden.'
         );
         this.spawnTutorialRail();
-    }
-
-    spawnTutorialHarrier() {
-        const top = this.marshTop + 30;
-        const bottom = this.marshBottom - 30;
-        const harrier = new Harrier(this, this.scale.width * 0.42, (top + bottom) / 2);
-        harrier.harmless = true;
-        harrier.minY = top;
-        harrier.maxY = bottom;
-        this.harriers.add(harrier);
-        this.tutorialHarrier = harrier;
-
-        this.setTutorialMessage(
-            'THE NORTHERN HARRIER',
-            'That circular ground shadow marks its dive zone. Cover is life-saving — against ground and aerial hunters alike.'
-        );
     }
 
     spawnTutorialRail() {
@@ -1036,6 +1046,7 @@ export class GameScene extends Phaser.Scene {
         rail.wobbleAmp = 1;
         rail.wobbleFreq = 0;
         rail.wobbleOffset = 0;
+        rail.followsCover = false;
         this.rails.add(rail);
         this.tutorialRail = rail;
     }
@@ -1044,8 +1055,8 @@ export class GameScene extends Phaser.Scene {
         if (this.tutorialRefugeShown) return;
         this.tutorialRefugeShown = true;
         this.setTutorialMessage(
-            '3/3 · HIDDEN IN VEGETATION',
-            'The faded rail is sheltered. Gaps expose it again; nearby patches help it reach the uplands safely.',
+            '2/3 · HIDDEN MEANS SAFE',
+            'The rail is hidden by the plants. The cat cannot see it!',
             '#2ecc71'
         );
         this.particleManager.emitScorePopup(rail.x, rail.y, 'HIDDEN!', '#2ecc71');
@@ -1054,13 +1065,7 @@ export class GameScene extends Phaser.Scene {
     completeTutorial() {
         if (this.tutorialAdvancing || !this.tutorialFlow?.completeDemonstration()) return;
         this.tutorialAdvancing = true;
-        this.setTutorialMessage(
-            'REFUGE CREATED!',
-            'Your rail reached the uplands! Plant close to its route, watch your seeds, and replace cover as the tide rises.',
-            '#2ecc71'
-        );
-
-        this.time.delayedCall(1800, () => this.finishTutorial());
+        this.beginTutorialTideDemo();
     }
 
     finishTutorial() {
@@ -1075,8 +1080,6 @@ export class GameScene extends Phaser.Scene {
         this.tutorialElements.forEach(element => element?.destroy());
         this.tutorialElements = [];
         this.clearTutorialMarkers();
-        if (this.tutorialHarrier?.active) this.tutorialHarrier.destroy();
-        this.tutorialHarrier = null;
         if (this.skipTutorialButton) {
             this.skipTutorialButton.forEach(element => element?.destroy());
             this.skipTutorialButton = null;
@@ -1095,7 +1098,7 @@ export class GameScene extends Phaser.Scene {
         this.levelManager.startNextWave();
         this.scoreManager?.startWave?.();
         const profile = this.levelManager.getWaveProfile();
-        this.seedBank.setRegenRate(profile.regen);
+        this.seedBank.setRegenRate(profile.regen * this.marshScale);
         this.groundPredators.clear(true, true);
         this.harriers.clear(true, true);
         this.spawnPredators({
@@ -1104,23 +1107,21 @@ export class GameScene extends Phaser.Scene {
             harrierCount: profile.harriers,
             catVisionRange: profile.catVisionRange,
             catChaseSpeed: profile.catChaseSpeed,
+            foxVisionRange: profile.foxVisionRange,
+            foxChaseSpeed: profile.foxChaseSpeed,
         });
-        this.spawnTimer = -2000;
+        // Time to plant before the first rail sets off.
+        this.spawnTimer = this.levelManager.waveNumber === 1 ? -2500 : -1000;
         this.spawnInterval = profile.interval[0];
-        if (this.levelManager.waveNumber === 8) this.triggerKingTideEvent();
+        if (this.levelManager.isLevelComplete()) this.triggerKingTideEvent();
     }
 
     spawnRail() {
-        const profile = this.levelManager.getWaveProfile();
-        const lane = profile.lane === 'alternating'
-            ? (this.levelManager.railsSpawned % 2 ? 0.75 : 0.25) : 0.5;
-        const y = Phaser.Math.Clamp(this.marshTop + (this.marshBottom - this.marshTop) * lane
-            + Phaser.Math.Between(-14, 14), this.marshTop, this.marshBottom);
+        const y = Phaser.Math.Linear(this.marshTop, this.marshBottom, this.levelManager.getSpawnHeight());
         const waterX = this.waterSystem ? this.waterSystem.getWaterX(y) : 50;
-        const speedMul = this.levelManager.getCurrentConfig().railSpeedMultiplier || 1;
         const spawnX = Math.max(35, waterX + 35);
 
-        const rail = new Rail(this, spawnX, y, speedMul);
+        const rail = new Rail(this, spawnX, y, this.railSpeed);
         this.rails.add(rail);
 
         if (this.particleManager) {
@@ -1147,6 +1148,8 @@ export class GameScene extends Phaser.Scene {
             harrier.update(time, delta, this.rails, this.plants);
         });
 
+        this.visionZones.update(this.groundPredators.children.entries, delta);
+
         this.updatePlantWaterState();
 
         this.checkWaterCollisions();
@@ -1165,6 +1168,7 @@ export class GameScene extends Phaser.Scene {
             const waterX = this.waterSystem.getWaterX(plant.y);
             if (plant.updateWater(waterX, time)) {
                 changed = true;
+                if (!plant.coverOK) this.coach('flooded', 'Flooded plants cannot hide rails. Plant further from the water.');
             }
         });
         if (changed) {
@@ -1220,6 +1224,7 @@ export class GameScene extends Phaser.Scene {
 
             rail.die('water');
             this.scoreManager.railLost(rail, 'water');
+            this.coach('water', 'The tide caught a rail!');
             this.particleManager.emitWaterSplash(rail.x, rail.y);
         });
     }
@@ -1343,18 +1348,11 @@ export class GameScene extends Phaser.Scene {
         // Don't end game during tutorial
         if (this.tutorialActive) return;
 
-        const waterX = this.waterSystem.getWaterX();
         const stats = this.scoreManager.getStats();
 
         // Game over if too many rails are lost
-        if (stats.railsLost > 6) {
+        if (stats.railsLost >= MAX_RAILS_LOST) {
             this.gameOver('Too many rails were lost to predators or flooding.');
-            return;
-        }
-
-        // Game over if water reaches safe zone
-        if (waterX >= this.safeZoneX - 50) {
-            this.gameOver('The king tide submerged the safe refuge.');
         }
     }
 
@@ -1405,7 +1403,7 @@ export class GameScene extends Phaser.Scene {
             duration: 320,
             ease: 'Sine.easeOut',
             onComplete: () => {
-                this.time.delayedCall(1350, () => {
+                this.time.delayedCall(700, () => {
                     this.tweens.add({
                         targets: elements,
                         alpha: 0,

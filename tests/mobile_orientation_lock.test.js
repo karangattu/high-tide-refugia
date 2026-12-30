@@ -14,3 +14,7 @@ test('portrait orientation lock does not target large desktops or non-touch wind
     assert.equal(mobileModule.shouldRequireLandscape(800, 1280, false), false);
     assert.equal(mobileModule.shouldRequireLandscape(1200, 1600, true), false);
 });
+
+test('the largest iPad is also asked to turn sideways', () => {
+    assert.equal(mobileModule.shouldRequireLandscape(1032, 1376, true), true);
+});

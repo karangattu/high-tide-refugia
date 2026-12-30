@@ -30,7 +30,7 @@ const STAGE_DELAY = 200;
 //                   pay for itself and create free/infinite planting
 export const DEFAULT_PLANT_TRAITS = {
     growthSpeed: 1,
-    coverRadius: 35,
+    coverRadius: 50,
     groundSlow: 1,
     waterGrace: 0,
     seedRefund: 0,
@@ -38,13 +38,13 @@ export const DEFAULT_PLANT_TRAITS = {
 };
 
 export const PLANT_TRAITS = {
-    cordgrass:  { growthSpeed: 1, coverRadius: 38, groundSlow: 1,    waterGrace: 4000, seedRefund: 0, seedRefundChance: 0 },
-    pickleweed: { growthSpeed: 1, coverRadius: 36, groundSlow: 0.75, waterGrace: 0,    seedRefund: 0, seedRefundChance: 0 },
-    jaumea:     { growthSpeed: 2, coverRadius: 34, groundSlow: 1,    waterGrace: 0,    seedRefund: 0, seedRefundChance: 0 },
+    cordgrass:  { growthSpeed: 1, coverRadius: 54, groundSlow: 1,    waterGrace: 4000, seedRefund: 0, seedRefundChance: 0 },
+    pickleweed: { growthSpeed: 1, coverRadius: 50, groundSlow: 0.75, waterGrace: 0,    seedRefund: 0, seedRefundChance: 0 },
+    jaumea:     { growthSpeed: 2, coverRadius: 50, groundSlow: 1,    waterGrace: 0,    seedRefund: 0, seedRefundChance: 0 },
     // Rhizome resilience: a 35% chance to return one seed on maturity, so a
     // single planting yields on average 0.35 seeds back — never a free plant.
-    saltgrass:  { growthSpeed: 1, coverRadius: 40, groundSlow: 0.9,  waterGrace: 0,    seedRefund: 1, seedRefundChance: 0.35 },
-    gumplant:   { growthSpeed: 1, coverRadius: 58, groundSlow: 1,    waterGrace: 0,    seedRefund: 0, seedRefundChance: 0 },
+    saltgrass:  { growthSpeed: 1, coverRadius: 52, groundSlow: 0.9,  waterGrace: 0,    seedRefund: 1, seedRefundChance: 0.35 },
+    gumplant:   { growthSpeed: 1, coverRadius: 60, groundSlow: 1,    waterGrace: 0,    seedRefund: 0, seedRefundChance: 0 },
 };
 
 export function getPlantTraits(type) {
@@ -166,7 +166,8 @@ export class Plant extends Phaser.Physics.Arcade.Sprite {
         if (!this.active) return false;
         const prevCoverOK = this.coverOK;
         const prevSubmerged = this.submerged;
-        const under = waterX > this.x;
+        // Each wave washes back and forth: don't flicker as it crosses the stem.
+        const under = waterX > this.x + (this.submerged ? -14 : 8);
         if (under && !this.submerged) {
             this.submerged = true;
             this.submergedAt = time;
@@ -180,6 +181,9 @@ export class Plant extends Phaser.Physics.Arcade.Sprite {
             this.coverOK = (time - this.submergedAt) < this.traits.waterGrace;
         } else {
             this.coverOK = false;
+        }
+        if (this.coverOK !== prevCoverOK) {
+            this.scene.tweens.add({ targets: this, alpha: this.coverOK ? 1 : 0.5, duration: 500 });
         }
         return this.coverOK !== prevCoverOK || this.submerged !== prevSubmerged;
     }
@@ -289,15 +293,13 @@ export class PlantPreview extends Phaser.GameObjects.Sprite {
         if (this.labelText) {
             this.labelText.setText(`${entry.label} · ${entry.zone}`);
         }
-        if (this.traitText) {
-            this.traitText.setText(entry.trait || '');
-        }
     }
 
     show(x, y, canPlace = true, reason = '') {
         const entry = PLANT_TYPES.find(p => p.key === this.currentType);
         this.traitText.setText(reason || entry?.trait || '');
-        this.traitText.setColor(reason ? '#ffb4a8' : '#f1c40f');
+        const traitColor = reason ? '#ffb4a8' : '#f1c40f';
+        if (this.traitText.style.color !== traitColor) this.traitText.setColor(traitColor);
         this.setPosition(x, y);
         this.setVisible(true);
         this.setTint(canPlace ? 0x00ff00 : 0xff0000);

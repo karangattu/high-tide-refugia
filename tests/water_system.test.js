@@ -25,14 +25,16 @@ test('getWaterX varies across different Y values along the wave curve', () => {
 });
 
 test('water advance increases currentX over time in update', () => {
-    const ws = new WaterSystem({ scale: { height: 600 }, add: { graphics: () => ({ setDepth: () => ({ clear: () => {}, fillStyle: () => {}, fillGradientStyle: () => {}, beginPath: () => {}, moveTo: () => {}, lineTo: () => {}, closePath: () => {}, fillPath: () => {}, lineStyle: () => {}, strokePath: () => {}, fillCircle: () => {} }) }), particles: () => ({ setDepth: () => ({ setPosition: () => {} }), setPosition: () => {} }) } }, 50, 100, 500);
+    const ws = new WaterSystem({ scale: { height: 600 }, add: { graphics: () => ({ setDepth: () => ({ clear: () => {}, fillStyle: () => {}, fillGradientStyle: () => {}, beginPath: () => {}, moveTo: () => {}, lineTo: () => {}, closePath: () => {}, fillPath: () => {}, lineStyle: () => {}, strokePath: () => {}, fillRect: () => {}, fillTriangle: () => {} }) }), particles: () => ({ setDepth: () => ({ setPosition: () => {} }), setPosition: () => {} }) } }, 50, 100, 500);
     const initialX = ws.currentX;
+    ws.startRise(200, 10000);
     ws.update(1000);
     assert.ok(ws.currentX > initialX);
 });
 
 test('reset restores initial water state', () => {
-    const ws = new WaterSystem({ scale: { height: 600 }, add: { graphics: () => ({ setDepth: () => ({ clear: () => {}, fillStyle: () => {}, fillGradientStyle: () => {}, beginPath: () => {}, moveTo: () => {}, lineTo: () => {}, closePath: () => {}, fillPath: () => {}, lineStyle: () => {}, strokePath: () => {}, fillCircle: () => {} }) }), particles: () => ({ setDepth: () => ({ setPosition: () => {} }), setPosition: () => {} }) } }, 50, 100, 500);
+    const ws = new WaterSystem({ scale: { height: 600 }, add: { graphics: () => ({ setDepth: () => ({ clear: () => {}, fillStyle: () => {}, fillGradientStyle: () => {}, beginPath: () => {}, moveTo: () => {}, lineTo: () => {}, closePath: () => {}, fillPath: () => {}, lineStyle: () => {}, strokePath: () => {}, fillRect: () => {}, fillTriangle: () => {} }) }), particles: () => ({ setDepth: () => ({ setPosition: () => {} }), setPosition: () => {} }) } }, 50, 100, 500);
+    ws.startRise(200, 10000);
     ws.update(2000);
     assert.ok(ws.currentX > 50);
     ws.reset();
@@ -54,7 +56,7 @@ test('water rendering uses solid fillStyle on waterGraphics without fillGradient
         fillPath: () => {},
         lineStyle: () => {},
         strokePath: () => {},
-        fillCircle: () => {}
+        fillRect: () => {}, fillTriangle: () => {}
     };
     const ws = new WaterSystem({
         scale: { height: 600 },
@@ -67,4 +69,18 @@ test('water rendering uses solid fillStyle on waterGraphics without fillGradient
     ws.update(1000);
     assert.equal(fillGradientStyleCalled, false);
     assert.ok(fillStyleCalls > 0);
+});
+
+test('tide rises slowly, then fast, then settles exactly at high water', () => {
+    const ws = new WaterSystem({ scale: { height: 600 }, add: { graphics: () => ({ setDepth: () => ({}) }), particles: () => ({ setDepth: () => ({}) }) } }, 50, 100, 500);
+    ws.startRise(450, 8000);
+    const steps = Array.from({ length: 8 }, () => {
+        const before = ws.currentX;
+        ws.advanceTide(1000);
+        return ws.currentX - before;
+    });
+    assert.ok(steps[0] < steps[3] && steps[7] < steps[4]);
+    assert.equal(ws.currentX, 450);
+    ws.advanceTide(5000);
+    assert.equal(ws.currentX, 450, 'the tide holds at high water');
 });

@@ -102,7 +102,7 @@ test('A rail stays fixed while the fox pounce animation approaches contact', () 
 
 test('LevelManager and GameScene integrate Gray Fox predator into gameplay', () => {
     const levelContent = fs.readFileSync('src/systems/LevelManager.js', 'utf-8');
-    assert.match(levelContent, /foxCount:\s*1/, 'Level 1 config must include foxCount: 1');
+    assert.match(levelContent, /foxes:\s*1/, 'at least one wave must include a fox');
 
     const gameContent = fs.readFileSync('src/scenes/GameScene.js', 'utf-8');
     assert.match(gameContent, /import\s*\{\s*Fox\s*\}\s*from\s*['"]\.\.\/entities\/predators\/Fox\.js['"]/, 'GameScene imports Fox');

@@ -44,7 +44,7 @@ export function isMobileOrTablet() {
     return hasTouch || isSmall;
 }
 
-export function shouldRequireLandscape(width, height, isTouchDevice, maxDimension = 1024) {
+export function shouldRequireLandscape(width, height, isTouchDevice, maxDimension = 1100) {
     const smallestSide = Math.min(width, height);
     return isTouchDevice && smallestSide <= maxDimension && height > width;
 }

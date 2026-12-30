@@ -17,12 +17,12 @@ with sync_playwright() as p:
   cdp.send('Input.dispatchTouchEvent',{'type':kind,'touchPoints':[] if kind in ['touchEnd','touchCancel'] else [{'x':x,'y':y,'id':1}]})
  touch('touchStart',240,220)
  assert page.evaluate(f'{scene}.plants.getLength()')==0
- assert page.evaluate(f'{scene}.plantPreview.y')==168
+ assert page.evaluate(f'{scene}.plantPreview.y')==220
  touch('touchMove',260,230)
  touch('touchEnd')
  assert page.evaluate(f'{scene}.plants.getLength()')==1
  pos=page.evaluate(f'(()=>{{const p={scene}.plants.getChildren()[0]; return [p.x,p.y];}})()')
- assert pos==[260,178],pos
+ assert pos==[260,178],pos  # lifted above the finger
  print('PASS: touch preview, drag and release placement')
  touch('touchStart',350,220)
  touch('touchCancel')
@@ -52,7 +52,7 @@ with sync_playwright() as p:
  # Build a radius-connected corridor, then move one patch to a separate vertical lane.
  result=page.evaluate(f'''() => {{
  const s={scene}; s.rails.clear(true,true);s.groundPredators.clear(true,true);s.plants.clear(true,true);
- s.seedBank.currentSeeds=50;s.seedBank.maxSeeds=50;s.waterSystem.currentX=50;
+ s.seedBank.currentSeeds=50;s.seedBank.maxSeeds=50;s.waterSystem.currentX=35;
  for(let x=90;x<=650;x+=56)s.tryPlantAt(x,175);
  s.tryPlantAt(650,175);
  for(const p of s.plants.getChildren()) {{ p.growthStage=8;p.coverOK=true; }}
@@ -66,12 +66,11 @@ with sync_playwright() as p:
  print('PASS: live corridor geometry, rail eligibility and vertical gap',result)
  waves=page.evaluate(f'''() => {{const s={scene};const result=[];
  s.rails.clear(true,true);s.levelManager.startLevel();
- for(let i=0;i<8;i++) {{s.beginNextWave();result.push({{wave:s.levelManager.waveNumber,ground:s.groundPredators.getLength(),air:s.harriers.getLength(),regen:s.seedBank.regenRate}})}}
+ for(let i=0;i<3;i++) {{s.beginNextWave();result.push({{wave:s.levelManager.waveNumber,ground:s.groundPredators.getLength(),air:s.harriers.getLength(),regen:s.seedBank.regenRate}})}}
  return result;}}''')
- assert waves[0]['ground']==0 and waves[0]['air']==0
- assert waves[4]['regen']==.45 and waves[5]['regen']==.6
+ assert [(w['ground'],w['air']) for w in waves]==[(1,0),(2,0),(2,1)],waves
  assert waves[-1]['air']==1 and page.evaluate(f'{scene}.kingTideTriggered')
- print('PASS: wave changes apply predator counts, seed shortage/recovery and king tide')
+ print('PASS: wave changes apply predator counts and king tide')
  assert not errors,errors
  page.screenshot(path='/tmp/refugia-interactions.png')
  print('PASS: no browser runtime errors')

@@ -1,3 +1,4 @@
+import { createSharpTexture } from './renderResolution.js';
 import {
     Trophy,
     Heart,
@@ -140,11 +141,11 @@ export function registerLucideIconTextures(scene) {
         if (scene.textures.exists(key)) {
             scene.textures.remove(key);
         }
-        const tex = scene.textures.createCanvas(key, def.size, def.size);
-        if (!tex) continue;
-        const ctx = tex.getContext();
-        if (!ctx) continue;
-        drawLucideIcon(ctx, def.nodes, def);
-        tex.refresh();
+        createSharpTexture(scene, key, def.size, def.size, (texture, scale) => {
+            const ctx = texture.getContext();
+            if (!ctx) return;
+            ctx.scale(scale, scale);
+            drawLucideIcon(ctx, def.nodes, def);
+        });
     }
 }

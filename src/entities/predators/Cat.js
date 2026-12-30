@@ -1,5 +1,7 @@
+import { isInView } from '../../systems/vision.js';
 import * as Phaser from 'phaser';
 import { getEntityScaleFactor } from '../../utils/mobile.js';
+import { CAT_ART_SCALE } from '../../utils/artScale.js';
 
 const CAT_BASE_SCALE = 0.235;
 const CAT_CHASE_SCALE = 0.26;
@@ -16,11 +18,11 @@ class GroundPredator extends Phaser.Physics.Arcade.Sprite {
 
         const entityScale = getEntityScaleFactor(scene?.scale?.width, scene?.scale?.height);
         this.entityScale = entityScale;
-        this.baseScale = CAT_BASE_SCALE * entityScale;
-        this.chaseScale = CAT_CHASE_SCALE * entityScale;
-        this.alertScale = CAT_ALERT_SCALE * entityScale;
-        this.attackScaleX = CAT_ATTACK_SCALE_X * entityScale;
-        this.attackScaleY = CAT_ATTACK_SCALE_Y * entityScale;
+        this.baseScale = CAT_BASE_SCALE * entityScale / CAT_ART_SCALE;
+        this.chaseScale = CAT_CHASE_SCALE * entityScale / CAT_ART_SCALE;
+        this.alertScale = CAT_ALERT_SCALE * entityScale / CAT_ART_SCALE;
+        this.attackScaleX = CAT_ATTACK_SCALE_X * entityScale / CAT_ART_SCALE;
+        this.attackScaleY = CAT_ATTACK_SCALE_Y * entityScale / CAT_ART_SCALE;
         // Floor the catch radius so lanes right against the marsh clamp
         // (up to 20px away) stay reachable on small mobile scales.
         this.catchDistance = Math.max(30, 36 * entityScale);
@@ -37,8 +39,8 @@ class GroundPredator extends Phaser.Physics.Arcade.Sprite {
         this.setScale(this.baseScale);
         this.setDepth(4);
 
-        this.body.setSize(200, 200);
-        this.body.setOffset(150, 200);
+        this.body.setSize(200 * CAT_ART_SCALE, 200 * CAT_ART_SCALE);
+        this.body.setOffset(150 * CAT_ART_SCALE, 200 * CAT_ART_SCALE);
 
         this.initialPatrolMinX = patrolMinX;
         this.initialPatrolMaxX = patrolMaxX;
@@ -53,7 +55,6 @@ class GroundPredator extends Phaser.Physics.Arcade.Sprite {
         this.target = null;
         this.cooldownTimer = 0;
         this.visionRange = 150;
-        this.visionAngle = Math.PI / 3;
 
         // Terrain response (pickleweed mats) and player diversion lures
         this.terrainFactor = 1;
@@ -272,22 +273,7 @@ class GroundPredator extends Phaser.Physics.Arcade.Sprite {
     }
 
     canSeeRail(rail) {
-        const dx = rail.x - this.x;
-        if (Math.abs(dx) > this.visionRange) return false;
-        const dy = rail.y - this.y;
-        if (Math.abs(dy) > this.visionRange) return false;
-        const distance = Phaser.Math.Distance.Between(this.x, this.y, rail.x, rail.y);
-        if (distance > this.visionRange) return false;
-
-        if (this.senseRadius && distance <= this.senseRadius) return true;
-
-        const facingRight = !this.flipX;
-        const railIsRight = rail.x > this.x;
-
-        if (facingRight && !railIsRight) return false;
-        if (!facingRight && railIsRight) return false;
-
-        return true;
+        return isInView(this, rail.x, rail.y);
     }
 
     isRailInCover(rail) {
@@ -479,7 +465,7 @@ class GroundPredator extends Phaser.Physics.Arcade.Sprite {
 
     startCooldown() {
         this.state = 'cooldown';
-        this.cooldownTimer = 2000;
+        this.cooldownTimer = 3000;
         this.target = null;
     }
 
@@ -502,15 +488,15 @@ export class Cat extends GroundPredator {
         super(scene, x, y, patrolMinX, patrolMaxX, 'cat_sheet');
 
         const entityScale = this.entityScale ?? getEntityScaleFactor(scene?.scale?.width, scene?.scale?.height);
-        this.baseScale = CAT_BASE_SCALE * entityScale;
-        this.chaseScale = CAT_CHASE_SCALE * entityScale;
-        this.alertScale = CAT_ALERT_SCALE * entityScale;
-        this.attackScaleX = CAT_ATTACK_SCALE_X * entityScale;
-        this.attackScaleY = CAT_ATTACK_SCALE_Y * entityScale;
+        this.baseScale = CAT_BASE_SCALE * entityScale / CAT_ART_SCALE;
+        this.chaseScale = CAT_CHASE_SCALE * entityScale / CAT_ART_SCALE;
+        this.alertScale = CAT_ALERT_SCALE * entityScale / CAT_ART_SCALE;
+        this.attackScaleX = CAT_ATTACK_SCALE_X * entityScale / CAT_ART_SCALE;
+        this.attackScaleY = CAT_ATTACK_SCALE_Y * entityScale / CAT_ART_SCALE;
 
         this.setScale(this.baseScale);
-        this.body.setSize(200, 200);
-        this.body.setOffset(150, 200);
+        this.body.setSize(200 * CAT_ART_SCALE, 200 * CAT_ART_SCALE);
+        this.body.setOffset(150 * CAT_ART_SCALE, 200 * CAT_ART_SCALE);
 
         this.walkingFrames = [0, 1, 2, 3, 4, 5, 6];
         this.currentFrame = 0;
@@ -518,7 +504,7 @@ export class Cat extends GroundPredator {
         this.patrolSpeed = 120;
         this.chaseSpeed = 320;
         this.visionRange = 185;
-        this.senseRadius = 90;
+        this.senseRadius = 45;
         this.steerRate = 16;
         this.animationSpeed = 80;
 

@@ -1,3 +1,4 @@
+import { isInView } from '../../systems/vision.js';
 import * as Phaser from 'phaser';
 import { getEntityScaleFactor } from '../../utils/mobile.js';
 
@@ -38,7 +39,7 @@ export class Fox extends Phaser.Physics.Arcade.Sprite {
         this.visionRange = 180;
         // Foxes also hunt by sound/smell: within this radius they notice prey
         // in any direction, even outside their forward line of sight.
-        this.senseRadius = 95;
+        this.senseRadius = 45;
         // Floor the catch radius so lanes against the marsh clamp stay
         // reachable on small mobile scales.
         this.catchDistance = Math.max(26, 32 * entityScale);
@@ -299,22 +300,7 @@ export class Fox extends Phaser.Physics.Arcade.Sprite {
     }
 
     canSeeRail(rail) {
-        const dx = rail.x - this.x;
-        if (Math.abs(dx) > this.visionRange) return false;
-        const dy = rail.y - this.y;
-        if (Math.abs(dy) > this.visionRange) return false;
-        const distSq = dx * dx + dy * dy;
-        if (distSq > this.visionRange * this.visionRange) return false;
-
-        if (distSq <= this.senseRadius * this.senseRadius) return true;
-
-        const facingRight = !this.flipX;
-        const railIsRight = rail.x > this.x;
-
-        if (facingRight && !railIsRight) return false;
-        if (!facingRight && railIsRight) return false;
-
-        return true;
+        return isInView(this, rail.x, rail.y);
     }
 
     isRailInCover(rail) {
@@ -531,7 +517,7 @@ export class Fox extends Phaser.Physics.Arcade.Sprite {
 
     startCooldown() {
         this.state = 'cooldown';
-        this.cooldownTimer = 900;
+        this.cooldownTimer = 3000;
         this.target = null;
     }
 

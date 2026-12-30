@@ -4,26 +4,26 @@ export class ParticleManager {
     constructor(scene) {
         this.scene = scene;
         this.popupPool = [];
+        this.emitters = {};
+    }
+
+    /** Fire `count` particles at once from a reusable per-texture emitter. */
+    burst(texture, count, x, y, config, depth = 0) {
+        this.emitters[texture] ??= this.scene.add
+            .particles(0, 0, texture, { ...config, emitting: false })
+            .setDepth(depth);
+        this.emitters[texture].explode(count, x, y);
     }
 
     emitDirt(x, y) {
         if (this.scene.reducedMotion) return;
-        const particles = this.scene.add.particles(x, y, 'dirt', {
+        this.burst('dirt', 20, x, y, {
             speed: { min: 50, max: 150 },
             angle: { min: 230, max: 310 },
             lifespan: 600,
-            quantity: 8,
             scale: { start: 1, end: 0.3 },
             alpha: { start: 1, end: 0 },
             gravityY: 300,
-        });
-
-        // Auto-destroy emitter after burst
-        this.scene.time.delayedCall(100, () => {
-            particles.stop();
-        });
-        this.scene.time.delayedCall(700, () => {
-            particles.destroy();
         });
     }
 
@@ -31,22 +31,14 @@ export class ParticleManager {
         if (this.scene.reducedMotion) return;
         // High depth so the hearts stay visible above the marsh plants and the
         // upland gumplant row when a rail reaches the safe refuge.
-        const particles = this.scene.add.particles(x, y, 'heart', {
+        this.burst('heart', 12, x, y, {
             speed: { min: 30, max: 80 },
             angle: { min: 250, max: 290 },
             lifespan: 1500,
-            quantity: 5,
             scale: { start: 0.11, end: 0.055 },
             alpha: { start: 1, end: 0 },
             gravityY: -50,
-        }).setDepth(50);
-
-        this.scene.time.delayedCall(100, () => {
-            particles.stop();
-        });
-        this.scene.time.delayedCall(1600, () => {
-            particles.destroy();
-        });
+        }, 50);
     }
 
     /** Float the authored +1 reward badge, with an optional caption. */
@@ -93,22 +85,14 @@ export class ParticleManager {
 
     emitWaterSplash(x, y) {
         if (this.scene.reducedMotion) return;
-        const particles = this.scene.add.particles(x, y, 'particle', {
+        this.burst('particle', 24, x, y, {
             speed: { min: 100, max: 200 },
             angle: { min: 200, max: 340 },
             lifespan: 500,
-            quantity: 10,
             scale: { start: 0.5, end: 0 },
             tint: 0x3498db,
             alpha: { start: 0.8, end: 0 },
             gravityY: 400,
-        });
-
-        this.scene.time.delayedCall(100, () => {
-            particles.stop();
-        });
-        this.scene.time.delayedCall(600, () => {
-            particles.destroy();
         });
     }
 
@@ -148,17 +132,14 @@ export class ParticleManager {
     /** Leaves thrown up when the player rustles a patch to divert predators. */
     emitRustle(x, y) {
         if (this.scene.reducedMotion) return;
-        const particles = this.scene.add.particles(x, y, 'rustle', {
+        this.burst('rustle', 28, x, y, {
             speed: { min: 40, max: 130 },
             angle: { min: 200, max: 340 },
             lifespan: 650,
-            quantity: 12,
             scale: { start: 1, end: 0.2 },
             alpha: { start: 0.95, end: 0 },
             gravityY: 160,
         });
-        this.scene.time.delayedCall(120, () => particles.stop());
-        this.scene.time.delayedCall(800, () => particles.destroy());
     }
 
     emitScorePopup(x, y, text, color = '#27ae60') {

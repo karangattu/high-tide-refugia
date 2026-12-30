@@ -10,10 +10,7 @@ function getRailReferenceSpeed(scene) {
         .map(rail => rail.baseSpeed);
     if (liveRailSpeeds.length > 0) return Math.max(...liveRailSpeeds);
 
-    const levelSpeedMultiplier = scene.levelManager
-        ?.getCurrentConfig?.()
-        ?.railSpeedMultiplier ?? 1;
-    return 120 * levelSpeedMultiplier;
+    return 120 * (scene.railSpeed ?? 1);
 }
 
 function getWaterLineX(scene, y) {
